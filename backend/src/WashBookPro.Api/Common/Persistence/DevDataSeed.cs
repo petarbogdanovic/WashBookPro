@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using WashBookPro.Api.Common.Persistence;
+using WashBookPro.Api.Modules.Auth;
 using WashBookPro.Api.Modules.Auth.Entities;
 using WashBookPro.Api.Modules.Tenants.Entities;
 
@@ -43,7 +44,7 @@ public static class DevDataSeed
 
     private static async Task SeedOwnerAsync(AppDbContext db, Guid tenantId)
     {
-        var ownerEmail = "owner@devwash.local";
+        var ownerEmail = StaffEmail.Normalize("owner@devwash.local");
 
         var exists = await db.Users
             .IgnoreQueryFilters()
@@ -66,7 +67,7 @@ public static class DevDataSeed
 
     private static async Task SeedWorkerAsync(AppDbContext db, Guid tenantId)
     {
-        var workerEmail = "worker@devwash.local";
+        var workerEmail = StaffEmail.Normalize("worker@devwash.local");
 
         var exists = await db.Users
             .IgnoreQueryFilters()

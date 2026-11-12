@@ -226,10 +226,28 @@ ili kolona jeste hard stop. Polazno stanje: 73 testa.
 
 | Gate | Zadatak | Agent | Gate komanda | Stanje |
 |---|---|---|---|---|
-| 1 | `StaffEmail.Normalize` (`Trim` + `ToLowerInvariant`) u `AuthService.LoginAsync`, `TenantBootstrap.RunAsync` i `DevDataSeed`. `null` email pri loginu daje 401, ne 500. | `backend-dev` | hook (build + svi testovi), 73/73 | ⏳ |
+| 1 | `StaffEmail.Normalize` (`Trim` + `ToLowerInvariant`) u `AuthService.LoginAsync`, `TenantBootstrap.RunAsync` i `DevDataSeed`. Prazan email u servisu daje 401, a ne `NullReferenceException`. Provera da su owner i worker različiti radi nad normalizovanim vrednostima. | `backend-dev` | hook (build + svi testovi), 73/73 | ✅ |
 | 2 | `AppDbContext`: unique indeks na `Email` umesto `(TenantId, Email)` i `HasCheckConstraint` `"Email" = lower(btrim("Email"))`. Migracija `MakeStaffEmailGloballyUnique`: prvo `UPDATE`, pa indeks i `CHECK`. `Down()` vraća sve na staro. | `backend-dev` | hook, pa `docker compose up --build -d` i `\d "Users"` u psql-u (unique indeks na `Email`, `CHECK` postoji, stari indeks ne postoji) | ⏳ |
-| 3 | `StaffEmailUniquenessTests.cs`: isti email u drugom tenantu daje `23505`; upis `OWNER@…` mimo aplikacije daje `23514`; bootstrap sa `OWNER@…` vraća `EmailAlreadyExists`; login sa `OWNER@…` i sa razmacima daje 200; `null` email daje 401. | `tester` | hook, 73 + N, svi zeleni | ⏳ |
+| 3 | `StaffEmailUniquenessTests.cs`: isti email u drugom tenantu daje `23505`; upis `OWNER@…` mimo aplikacije daje `23514`; bootstrap sa `OWNER@…` vraća `EmailAlreadyExists`; login sa `OWNER@…` i sa razmacima daje 200; ispravan email koji ne postoji daje 401; `null` i prazan email preko HTTP-a daju 400 (validacija `[ApiController]`, servis se ne poziva), a nikad 500; bootstrap sa owner `a@x.rs` i worker `" A@x.rs "` vraća `InvalidConfiguration`. **Ispravka (2026-11-12, nalaz reviewer-a):** prvobitni kriterijum „`null` email daje 401” bio je pogrešan, jer validacija modela odbija `null` sa 400 pre poziva servisa. | `tester` | hook, 73 + N, svi zeleni | ⏳ |
 | 4 | Pravi HTTP na `localhost:8080`: `POST /auth/login` sa `owner@devwash.local`, sa `OWNER@devwash.local` i sa `" owner@devwash.local "`. | orchestrator | sva tri vraćaju 200 | ⏳ |
+
+**Status po gate-ovima:**
+
+- **Gate 1 ✅ (2026-11-12):** dodat je nov `Modules/Auth/StaffEmail.cs` i
+  normalizacija emaila u `AuthService.LoginAsync` (prazan email daje 401 pre upita),
+  `TenantBootstrap` (normalizacija posle validacije, a i provera da su owner i worker
+  različiti radi nad normalizovanim vrednostima) i `DevDataSeed`.
+  - Prvi hook je bio `FAIL` (50/73). Uzrok je bio fixture `TestData.cs:124`, koji je
+    upisivao email sa velikim slovom (`Owner-…`). `tester` je promenio samo tu liniju
+    (email malim slovima), bez izmena asertacija.
+  - Reviewer je dao 2 nalaza:
+    - Poređenje owner/worker emaila bez `Trim` dovodilo je do neuhvaćenog
+      `DbUpdateException`. Ispravljeno.
+    - Kriterijum „`null` email daje 401” je bio pogrešan, jer `[ApiController]`
+      vraća 400 pre poziva servisa. Kriterijumi za Gate 1 i Gate 3 su ispravljeni.
+
+    Posle ispravki: `ODOBRENO`.
+  - Konačan hook: `PASS` (build 0/0, 73/73).
 
 ## Predlozi zadataka za naredne sprintove
 
