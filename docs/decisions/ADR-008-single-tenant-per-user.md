@@ -1,7 +1,12 @@
 # ADR-008: Jedan tenant po korisniku za MVP
 
 **Datum:** 2026-04-21
-**Status:** Prihvaćeno
+**Status:** Prihvaćeno. Dopunjeno ADR-031.
+
+> **Dopunjeno ADR-031 (2026-11-12):** tenant je firma vlasnika, a perionice su
+> lokacije unutar tenanta (`Location`). Odluka ovog ADR-a ostaje na snazi:
+> jedan tenant po korisniku i jednokoračan login. Radnik je dodatno vezan za
+> jednu lokaciju. Email osoblja je globalno jedinstven.
 
 ---
 

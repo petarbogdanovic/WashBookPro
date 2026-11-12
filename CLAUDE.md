@@ -296,7 +296,9 @@ subagents in `.claude/agents/` do the work. Subagents read this file too: for th
 2. When the agent stops, the SubagentStop hook (`.claude/hooks/subagent-gate.ps1`) runs
    the gate: `dotnet build` + `dotnet test` for backend changes, `pnpm exec tsc --noEmit`
    for web changes. On failure it sends the agent back, up to 3 attempts. Read the result
-   in `.claude/state/gate-<agent>.txt`.
+   in `.claude/state/gate-<agent>.txt` only after the task notification says the agent
+   finished. The agent's report arrives before the hook runs, so a missing or stale
+   file at report time does not mean the hook failed.
 3. Run the gate's own verification command from `PROJECT_STATE.md` if it adds anything
    beyond the hook (e.g. a real HTTP request against `localhost:8080`).
 4. Call `reviewer` with the sprint, gate id, task and expected scope.

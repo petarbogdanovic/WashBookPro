@@ -3,9 +3,15 @@
 **Poslednje ažuriranje:** 2026-11-12
 **Aktivan developer:** Solo (Petar Bogdanović)
 **Trenutna faza:** Faza A, Sprint A1 (10. – 22. nov 2026): kritične popravke i
-praćenje grešaka. Gate 1–5 završeni (Gate 5 Sentry u `b105071`). Sledeće: probni
-rad multi-agent toka (test izolacije tenanta, plan odobren 2026-11-12, vidi
-„Probni sprint `pilot-tenant-isolation`"), pa odluke za A2.
+praćenje grešaka. Gate 1–5 završeni (Gate 5 Sentry u `b105071`). Probni sprint
+`pilot-tenant-isolation` završen 2026-11-12 (`e40998a`..`1f4c239`, spojen u `main`
+lokalno, bez push-a): 73/73 testa, curenja između tenanta nema. ADR-031
+prihvaćen 2026-11-12: tenant je firma, perionice su lokacije (`Location`), email
+osoblja je globalno jedinstven. Sledeće:
+1. Sprint `t2-staff-email` (u toku).
+2. Plan sprinta za lokacije i izmena plana razvoja, sa proverom roka do B0.
+3. Odluka o T1 (`GET /tenants`).
+4. Poseban zadatak za T3 i T4.
 
 > **Jedini važeći plan je `docs/plan/WashBook-Plan-razvoja.md`** (ADR-029).
 > Ovaj dokument prati samo trenutno stanje, otvorene nalaze i sledeći korak.
@@ -211,6 +217,20 @@ ima jedan `[Theory]` sa 4 `[InlineData]`, koji se izvršava kao 4 slučaja. Zato
 | 25 | Modules/Auth/Services/AuthService.cs:24 | POST /auth/login | ne | da, `user.TenantId` | OK |
 | 26 | Modules/Auth/Services/AuthService.cs:39 | POST /auth/refresh | ne | ne, po refresh tokenu | ODSTUPANJE (T5) |
 
+## Sprint `t2-staff-email` — plan po gate-ovima
+
+Petar je odobrio plan 2026-11-12 (ADR-031, tačka 8). Grana je `sprint/t2-staff-email`.
+Migracija `MakeStaffEmailGloballyUnique` je unapred odobrena, uključujući `UPDATE
+lower(trim)`, zamenu indeksa i `CHECK`, i nije hard stop. Svaka druga izmena podataka
+ili kolona jeste hard stop. Polazno stanje: 73 testa.
+
+| Gate | Zadatak | Agent | Gate komanda | Stanje |
+|---|---|---|---|---|
+| 1 | `StaffEmail.Normalize` (`Trim` + `ToLowerInvariant`) u `AuthService.LoginAsync`, `TenantBootstrap.RunAsync` i `DevDataSeed`. `null` email pri loginu daje 401, ne 500. | `backend-dev` | hook (build + svi testovi), 73/73 | ⏳ |
+| 2 | `AppDbContext`: unique indeks na `Email` umesto `(TenantId, Email)` i `HasCheckConstraint` `"Email" = lower(btrim("Email"))`. Migracija `MakeStaffEmailGloballyUnique`: prvo `UPDATE`, pa indeks i `CHECK`. `Down()` vraća sve na staro. | `backend-dev` | hook, pa `docker compose up --build -d` i `\d "Users"` u psql-u (unique indeks na `Email`, `CHECK` postoji, stari indeks ne postoji) | ⏳ |
+| 3 | `StaffEmailUniquenessTests.cs`: isti email u drugom tenantu daje `23505`; upis `OWNER@…` mimo aplikacije daje `23514`; bootstrap sa `OWNER@…` vraća `EmailAlreadyExists`; login sa `OWNER@…` i sa razmacima daje 200; `null` email daje 401. | `tester` | hook, 73 + N, svi zeleni | ⏳ |
+| 4 | Pravi HTTP na `localhost:8080`: `POST /auth/login` sa `owner@devwash.local`, sa `OWNER@devwash.local` i sa `" owner@devwash.local "`. | orchestrator | sva tri vraćaju 200 | ⏳ |
+
 ## Predlozi zadataka za naredne sprintove
 
 - **Lint u web-u.** Popraviti postojeće lint greške (`<a href="/">` u
@@ -277,13 +297,18 @@ probnog sprinta.
 - **T1 — `GET /tenants`** (`TenantsController.cs:14`) je anoniman, nema rate limit i
   vraća Id, Name i Slug svih aktivnih tenanta. Podaci tenanta ne cure, ali je to
   javni spisak perionica, što liči na odloženi marketplace. Treba odlučiti da li
-  endpoint ostaje.
+  endpoint ostaje. **Provereno 2026-11-12:** koristi ga samo landing strana
+  `web/app/page.tsx:14` (server-side fetch, `cache: "no-store"`). Ona prikazuje
+  `WashList` sa linkovima `/book/{slug}`, a od polja koristi `id`, `name` i `slug`.
+  Odluka je na Petru.
 - **T2 — Login baca 500 ako isti email postoji u dva tenanta** (`AuthService.cs:17-18`).
   Login traži korisnika sa `SingleOrDefaultAsync(u => u.Email == …)` preko svih
   tenanata, a jedinstveni indeks je samo `(TenantId, Email)` (`AppDbContext.cs:63`).
   Izuzetak se ne hvata. Danas to sprečava samo provera u `TenantBootstrap` (:100–102).
-  To je greška ispravnosti, a ne curenje. Moguća rešenja: globalno jedinstven email
-  ili login sa slugom (odluka Petra, verovatno ADR).
+  To je greška ispravnosti, a ne curenje. **Odluka (Petar, 2026-11-12):** email
+  osoblja postaje globalno jedinstven, vidi ADR-031 (predlog). Dev baza je
+  proverena: 2 korisnika, 0 duplikata (ni tačnih ni posle `lower()`), 0 emailova sa
+  velikim slovima.
 - **T3 — Walk-in ide kroz `IgnoreQueryFilters()` u JWT toku** (`ReservationsController.cs`
   :375, 380, 396, 452, kroz `CreateReservationCoreAsync`). Svaki upit ima eksplicitan
   `TenantId`, ali je pravilo iz CLAUDE.md prekršeno. Već je planiran poseban zadatak po
