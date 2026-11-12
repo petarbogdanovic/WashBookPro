@@ -227,7 +227,7 @@ ili kolona jeste hard stop. Polazno stanje: 73 testa.
 | Gate | Zadatak | Agent | Gate komanda | Stanje |
 |---|---|---|---|---|
 | 1 | `StaffEmail.Normalize` (`Trim` + `ToLowerInvariant`) u `AuthService.LoginAsync`, `TenantBootstrap.RunAsync` i `DevDataSeed`. Prazan email u servisu daje 401, a ne `NullReferenceException`. Provera da su owner i worker različiti radi nad normalizovanim vrednostima. | `backend-dev` | hook (build + svi testovi), 73/73 | ✅ |
-| 2 | `AppDbContext`: unique indeks na `Email` umesto `(TenantId, Email)` i `HasCheckConstraint` `"Email" = lower(btrim("Email"))`. Migracija `MakeStaffEmailGloballyUnique`: prvo `UPDATE`, pa indeks i `CHECK`. `Down()` vraća sve na staro. | `backend-dev` | hook, pa `docker compose up --build -d` i `\d "Users"` u psql-u (unique indeks na `Email`, `CHECK` postoji, stari indeks ne postoji) | ⏳ |
+| 2 | `AppDbContext`: unique indeks na `Email` umesto `(TenantId, Email)` i `HasCheckConstraint` `"Email" = lower(btrim("Email"))`. Migracija `MakeStaffEmailGloballyUnique`: prvo `UPDATE`, pa indeks i `CHECK`. `Down()` vraća sve na staro. | `backend-dev` | hook, pa `docker compose up --build -d` i `\d "Users"` u psql-u (unique indeks na `Email`, `CHECK` postoji, stari indeks ne postoji) | ✅ |
 | 3 | `StaffEmailUniquenessTests.cs`: isti email u drugom tenantu daje `23505`; upis `OWNER@…` mimo aplikacije daje `23514`; bootstrap sa `OWNER@…` vraća `EmailAlreadyExists`; login sa `OWNER@…` i sa razmacima daje 200; ispravan email koji ne postoji daje 401; `null` i prazan email preko HTTP-a daju 400 (validacija `[ApiController]`, servis se ne poziva), a nikad 500; bootstrap sa owner `a@x.rs` i worker `" A@x.rs "` vraća `InvalidConfiguration`. **Ispravka (2026-11-12, nalaz reviewer-a):** prvobitni kriterijum „`null` email daje 401” bio je pogrešan, jer validacija modela odbija `null` sa 400 pre poziva servisa. | `tester` | hook, 73 + N, svi zeleni | ⏳ |
 | 4 | Pravi HTTP na `localhost:8080`: `POST /auth/login` sa `owner@devwash.local`, sa `OWNER@devwash.local` i sa `" owner@devwash.local "`. | orchestrator | sva tri vraćaju 200 | ⏳ |
 
@@ -248,6 +248,20 @@ ili kolona jeste hard stop. Polazno stanje: 73 testa.
 
     Posle ispravki: `ODOBRENO`.
   - Konačan hook: `PASS` (build 0/0, 73/73).
+- **Gate 2 ✅ (2026-11-12):** migracija `20261112023544_MakeStaffEmailGloballyUnique`.
+  - `Up`: UPDATE na `lower(btrim)`, brisanje `IX_Users_TenantId_Email`, unique
+    `IX_Users_Email` i `CK_Users_Email_Normalized`.
+  - `Down`: vraća stari indeks i uklanja `CHECK`. UPDATE se namerno ne vraća.
+  - EF nije generisao nijednu drugu promenu.
+  - Hook: `PASS` (build 0/0, 73/73).
+  - Dev baza (`docker compose up --build -d`): migracija je primenjena, `/health`
+    vraća 200. `\d "Users"` pokazuje samo `PK_Users`, `IX_Users_Email` (UNIQUE) i
+    `CK_Users_Email_Normalized`. Emailovi su `owner@devwash.local` i
+    `worker@devwash.local`.
+  - Reviewer: `ODOBRENO`, bez nalaza. Potvrdio je redosled operacija, a i da bi
+    duplikat oborio celu migraciju u transakciji, glasno.
+  - **Uočeno, van opsega:** `Users` nema strani ključ na `Tenants`. Upisano je u
+    otvorene nalaze.
 
 ## Predlozi zadataka za naredne sprintove
 
@@ -339,6 +353,10 @@ probnog sprinta.
   Izuzetak treba dokumentovati.
 - **T6 — Dozvoljeni izuzeci koje treba dokumentovati:** globalne provere jedinstvenosti
   u `TenantBootstrap.cs:91` i `:101` (samo CLI).
+- **T8 — `Users` nema strani ključ na `Tenants`** (uočeno u T2 Gate 2,
+  2026-11-12). `User.TenantId` nije vezan FK-om, pa baza ne sprečava korisnika sa
+  nepostojećim tenantom. Treba ga rešiti u sprintu za lokacije, zajedno sa
+  kompozitnim FK-om `Users(LocationId, TenantId)` iz ADR-031.
 - **T7 — `FindAsync` u `CustomerAuthController.cs`** (:159, 173, 196, 229) nad
   `CustomerAccount`. Taj entitet nije `ITenantScoped`, pa curenja nema, ali je to
   suprotno pravilu „uvek `FirstOrDefaultAsync`".

@@ -60,7 +60,8 @@ public class AppDbContext : DbContext
             b.Property(u => u.PasswordHash).IsRequired();
             b.Property(u => u.Role).IsRequired().HasMaxLength(50);
             b.Property(u => u.RefreshToken).HasMaxLength(512);
-            b.HasIndex(u => new { u.TenantId, u.Email }).IsUnique();
+            b.HasIndex(u => u.Email).IsUnique();
+            b.ToTable(t => t.HasCheckConstraint("CK_Users_Email_Normalized", "\"Email\" = lower(btrim(\"Email\"))"));
         });
 
         modelBuilder.Entity<CustomerAccount>(b =>
