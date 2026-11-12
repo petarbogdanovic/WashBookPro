@@ -229,7 +229,7 @@ ili kolona jeste hard stop. Polazno stanje: 73 testa.
 | 1 | `StaffEmail.Normalize` (`Trim` + `ToLowerInvariant`) u `AuthService.LoginAsync`, `TenantBootstrap.RunAsync` i `DevDataSeed`. Prazan email u servisu daje 401, a ne `NullReferenceException`. Provera da su owner i worker različiti radi nad normalizovanim vrednostima. | `backend-dev` | hook (build + svi testovi), 73/73 | ✅ |
 | 2 | `AppDbContext`: unique indeks na `Email` umesto `(TenantId, Email)` i `HasCheckConstraint` `"Email" = lower(btrim("Email"))`. Migracija `MakeStaffEmailGloballyUnique`: prvo `UPDATE`, pa indeks i `CHECK`. `Down()` vraća sve na staro. | `backend-dev` | hook, pa `docker compose up --build -d` i `\d "Users"` u psql-u (unique indeks na `Email`, `CHECK` postoji, stari indeks ne postoji) | ✅ |
 | 3 | `StaffEmailUniquenessTests.cs`: isti email u drugom tenantu daje `23505`; upis `OWNER@…` mimo aplikacije daje `23514`; bootstrap sa `OWNER@…` vraća `EmailAlreadyExists`; login sa `OWNER@…` i sa razmacima daje 200; ispravan email koji ne postoji daje 401; `null` email preko HTTP-a daje 400 (validacija `[ApiController]`); `""` i email od samih razmaka daju 401 (zaštita u servisu); nikad 500; bootstrap sa owner `a@x.rs` i worker `" A@x.rs "` vraća `InvalidConfiguration`. **Ispravka (2026-11-12, nalaz reviewer-a):** prvobitni kriterijum „`null` email daje 401” bio je pogrešan, jer validacija modela odbija `null` sa 400 pre poziva servisa. **Druga ispravka (Gate 3, empirijski):** `""` prolazi validaciju modela i dobija 401 iz servisa. Ranija tvrdnja da i `""` daje 400 nije bila proverena. | `tester` | hook, 73 + 15 = 88, svi zeleni | ✅ |
-| 4 | Pravi HTTP na `localhost:8080`: `POST /auth/login` sa `owner@devwash.local`, sa `OWNER@devwash.local` i sa `" owner@devwash.local "`. | orchestrator | sva tri vraćaju 200 | ⏳ |
+| 4 | Pravi HTTP na `localhost:8080`: `POST /auth/login` sa `owner@devwash.local`, sa `OWNER@devwash.local` i sa `" owner@devwash.local "`. | orchestrator | sva tri vraćaju 200 | ✅ |
 
 **Status po gate-ovima:**
 
@@ -277,6 +277,10 @@ ili kolona jeste hard stop. Polazno stanje: 73 testa.
     tenanata pre i posle, što je sigurno dok su sve test klase u `ApiCollection`
     (serijsko izvršavanje). Testovi pored toga proveravaju i odsustvo konkretnog
     sluga i emaila.
+- **Gate 4 ✅ (2026-11-12):** pravi `POST /auth/login` na `localhost:8080` (Docker,
+  build iz Gate 2) sa lozinkom `Owner123!`:
+  - `owner@devwash.local`, `OWNER@devwash.local` i `" owner@devwash.local "` vraćaju 200.
+  - Dodatno: `""` 401, `"   "` 401, `nobody@devwash.local` 401, `null` 400. Nijedan 500.
 
 ## Predlozi zadataka za naredne sprintove
 
