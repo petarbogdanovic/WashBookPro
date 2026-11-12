@@ -147,7 +147,7 @@ ima jedan `[Theory]` sa 4 `[InlineData]`, koji se izvršava kao 4 slučaja. Zato
 | Gate | Zadatak | Agent | Gate komanda | Stanje |
 |---|---|---|---|---|
 | 1 | `TenantIsolationReservationsTests.cs`. Korisnik tenanta A (Owner i Worker) nad podacima tenanta B: `PATCH /reservations/{B-id}/status` → 404 i zapis u bazi nepromenjen; `DELETE /reservations/{B-id}` → 404 i zapis i dalje postoji; `GET /reservations` i `GET /reservations/stats` ne sadrže rezervacije ni brojeve tenanta B; walk-in sa Bay ili Service ID-jem tenanta B → odbijen, u B ne nastaje ništa. **Dopuna (Petar):** javni `POST /reservations` sa slugom tenanta A i Bay ili Service ID-jem tenanta B → odbijen, u B ne nastaje ništa. **Dopuna (Petar), uslovna:** test „token iz A na zahtevu za B“ se piše samo ako se tenant određuje i iz subdomena, sluga ili hedera, a ne samo iz tokena. Na staff endpointima uslov **nije ispunjen** (samo JWT). Predlog orchestratora, koji Petar treba da potvrdi na početku sesije: jeftin regresioni test u kom token iz A i `?tenantSlug=<B>` na `GET /reservations` vraćaju samo podatke tenanta A. | `tester` | hook (build + svi testovi), pa `dotnet test --filter "FullyQualifiedName~TenantIsolation"`; ukupno 50 + N izvršenih, svi zeleni | ✅ |
-| 2 | `TenantIsolationCustomersTests.cs`, posredna provera (Petar odobrio, jer staff endpoint za Customer ne postoji): (a) walk-in u A sa telefonom postojećeg Customer-a iz B pravi novog Customer-a u A, a B-ov ostaje netaknut; (b) `GET /reservations` u A ne otkriva ime ni telefon kupaca iz B; (c) `AppDbContext` sa tenant kontekstom A ne vidi Customer-e iz B (globalni filter). | `tester` | isto kao Gate 1 | ⏳ |
+| 2 | `TenantIsolationCustomersTests.cs`, posredna provera (Petar odobrio, jer staff endpoint za Customer ne postoji): (a) walk-in u A sa telefonom postojećeg Customer-a iz B pravi novog Customer-a u A, a B-ov ostaje netaknut; (b) `GET /reservations` u A ne otkriva ime ni telefon kupaca iz B; (c) `AppDbContext` sa tenant kontekstom A ne vidi Customer-e iz B (globalni filter). | `tester` | isto kao Gate 1 | ✅ |
 | 3 | Revizija `IgnoreQueryFilters()`, **samo izveštaj, bez koda** (Petar odobrio). Za svaku upotrebu: fajl i linija, endpoint, da li je javni preko sluga i da li ima eksplicitan `TenantId` filter. Tabela ide ovde, a odstupanja se upisuju kao otvoreni nalazi. | `reviewer` | bez build-a; izlaz je tabela u ovom fajlu | ⏳ |
 
 **Odluke uz plan (Petar, 2026-11-12):**
@@ -168,6 +168,19 @@ ima jedan `[Theory]` sa 4 `[InlineData]`, koji se izvršava kao 4 slučaja. Zato
   jedan nalaz: 404 kod odbijanja nije dokazivao razlog, jer kontroler isti 404 vraća za
   tenant, servis i bay. Rešeno je proverom poruke („Bay not found” / „Service not
   found”) i sa 3 pozitivne kontrole (201 sa A-ovim ID-jevima). Posle toga `ODOBRENO`.
+- **Gate 2 ✅ (2026-11-12):** `TenantIsolationCustomersTests.cs` ima 5 slučajeva
+  (3 metode):
+  - (a) Walk-in u A sa telefonom kupca iz B pravi novog kupca u A, a B-ov kupac ostaje
+    netaknut.
+  - (b) Odgovor na `GET /reservations` u A nema ime ni telefon iz B, a ima A-ove
+    podatke.
+  - (c) `AppDbContext` sa tenant kontekstom A ne vidi kupce iz B, a kontekst za B ih vidi.
+
+  Curenja nema. Hook je `PASS` (73/73 = 68 + 5), a `--filter TenantIsolation` daje 23/23.
+  Reviewer je odmah vratio `ODOBRENO`. Potvrdio je da je (a) smislen test, jer se kupac
+  traži tačnim poređenjem telefona bez normalizacije, pa bi bez uslova po tenantu bio
+  pronađen B-ov kupac. Za (c) je potvrdio da testni `ITenantContext` pokreće isti
+  globalni filter (`AppDbContext.cs:88`).
 
 ## Predlozi zadataka za naredne sprintove
 
