@@ -4,7 +4,8 @@
 **Aktivan developer:** Solo (Petar Bogdanović)
 **Trenutna faza:** Faza A, Sprint A1 (10. – 22. nov 2026): kritične popravke i
 praćenje grešaka. Gate 1–5 završeni (Gate 5 Sentry u `b105071`). Sledeće: probni
-rad multi-agent toka (test izolacije tenanta), pa odluke za A2.
+rad multi-agent toka (test izolacije tenanta, plan odobren 2026-11-12, vidi
+„Probni sprint `pilot-tenant-isolation`"), pa odluke za A2.
 
 > **Jedini važeći plan je `docs/plan/WashBook-Plan-razvoja.md`** (ADR-029).
 > Ovaj dokument prati samo trenutno stanje, otvorene nalaze i sledeći korak.
@@ -105,7 +106,68 @@ upisuje u `.claude/state/gate-<agent>.txt`.
 
 - **Prvi zadatak (probni rad):** test izolacije tenanta za `Customers` i `Reservations`:
   čitanje, izmena i brisanje tuđeg zapisa po ID-ju, plus provera da `IgnoreQueryFilters()`
-  koriste samo javni endpointi preko sluga. Čeka Petrov znak za početak.
+  koriste samo javni endpointi preko sluga. Plan odobren 2026-11-12 (ispod).
+
+## Probni sprint `pilot-tenant-isolation` — plan po gate-ovima
+
+Petar je odobrio plan 2026-11-12. Sprint je počeo 2026-11-12 na grani
+`sprint/pilot-tenant-isolation`. Petar je na početku potvrdio regresioni test
+„token iz A + `?tenantSlug=<B>`".
+
+**Početak u novoj sesiji:**
+1. Proveriti da su `tester` i `reviewer` dostupni kao tipovi agenata. Ako nisu, stati i
+   javiti Petru. Ne zamenjivati ih sa `general-purpose`, jer hook-ovi iz agent fajlova
+   onda ne važe.
+2. Napraviti granu `sprint/pilot-tenant-isolation` iz `main`.
+3. Docker mora da radi (Testcontainers). Petar je potvrdio da radi.
+4. Ići gate po gate po CLAUDE.md „Gate loop": agent → hook → gate komanda → `reviewer`
+   → commit `Gate <N>: …` → kratak status ovde.
+
+**Polazno stanje testova:** 50 test slučajeva, od toga 47 test metoda. `RateLimitingTests`
+ima jedan `[Theory]` sa 4 `[InlineData]`, koji se izvršava kao 4 slučaja. Zato je
+47 + 3 = 50. Gate komande porede broj **izvršenih** slučajeva sa 50.
+
+**Šta je utvrđeno u kodu (2026-11-12):**
+- Tenant na staff endpointima dolazi **samo** iz JWT claim-a `tenant_id`
+  (`HttpContextTenantContext`). Nema subdomena ni hedera. Javni endpointi
+  (`GET /availability`, `POST /reservations`, javni bays i services) tenant određuju samo
+  po `tenantSlug` i ne čitaju token.
+- Staff endpointi za rezervacije: `GET /reservations?date=`, `PATCH /reservations/{id}/status`,
+  `DELETE /reservations/{id}`, `GET /reservations/stats` (samo Owner), `POST /reservations/walk-in`.
+  Endpoint `GET /reservations/{id}` ne postoji.
+- Entitet `Customer` (`ITenantScoped`) nema nijedan staff endpoint. `CustomerAuthController`
+  radi samo sa `/me` nad globalnim `CustomerAccount`.
+- `IgnoreQueryFilters()` se koristi i van javnih endpointa: zajednički helper za
+  kreiranje rezervacije (`ReservationsController.cs` ~374–452) poziva i javni
+  `POST /reservations` i autorizovani walk-in. Upiti u helperu imaju eksplicitan
+  `TenantId`, osim provere konflikta (~386), koja filtrira samo po `BayId`. Bay je
+  prethodno proveren u tenantu, pa curenja nema. Upotrebljavaju ga i `AuthService`
+  (login) i `TenantBootstrap`.
+
+| Gate | Zadatak | Agent | Gate komanda | Stanje |
+|---|---|---|---|---|
+| 1 | `TenantIsolationReservationsTests.cs`. Korisnik tenanta A (Owner i Worker) nad podacima tenanta B: `PATCH /reservations/{B-id}/status` → 404 i zapis u bazi nepromenjen; `DELETE /reservations/{B-id}` → 404 i zapis i dalje postoji; `GET /reservations` i `GET /reservations/stats` ne sadrže rezervacije ni brojeve tenanta B; walk-in sa Bay ili Service ID-jem tenanta B → odbijen, u B ne nastaje ništa. **Dopuna (Petar):** javni `POST /reservations` sa slugom tenanta A i Bay ili Service ID-jem tenanta B → odbijen, u B ne nastaje ništa. **Dopuna (Petar), uslovna:** test „token iz A na zahtevu za B“ se piše samo ako se tenant određuje i iz subdomena, sluga ili hedera, a ne samo iz tokena. Na staff endpointima uslov **nije ispunjen** (samo JWT). Predlog orchestratora, koji Petar treba da potvrdi na početku sesije: jeftin regresioni test u kom token iz A i `?tenantSlug=<B>` na `GET /reservations` vraćaju samo podatke tenanta A. | `tester` | hook (build + svi testovi), pa `dotnet test --filter "FullyQualifiedName~TenantIsolation"`; ukupno 50 + N izvršenih, svi zeleni | ✅ |
+| 2 | `TenantIsolationCustomersTests.cs`, posredna provera (Petar odobrio, jer staff endpoint za Customer ne postoji): (a) walk-in u A sa telefonom postojećeg Customer-a iz B pravi novog Customer-a u A, a B-ov ostaje netaknut; (b) `GET /reservations` u A ne otkriva ime ni telefon kupaca iz B; (c) `AppDbContext` sa tenant kontekstom A ne vidi Customer-e iz B (globalni filter). | `tester` | isto kao Gate 1 | ⏳ |
+| 3 | Revizija `IgnoreQueryFilters()`, **samo izveštaj, bez koda** (Petar odobrio). Za svaku upotrebu: fajl i linija, endpoint, da li je javni preko sluga i da li ima eksplicitan `TenantId` filter. Tabela ide ovde, a odstupanja se upisuju kao otvoreni nalazi. | `reviewer` | bez build-a; izlaz je tabela u ovom fajlu | ⏳ |
+
+**Odluke uz plan (Petar, 2026-11-12):**
+- Posredna provera izolacije Customer-a (Gate 2) je u redu.
+- Gate 3 je samo izveštaj. Odstupanja kod walk-in helpera (`IgnoreQueryFilters()` u
+  autorizovanom toku, provera konflikta bez `TenantId`) rešavaju se u **posebnom
+  zadatku**, po pravilu plan → potvrda → kod (logika rezervacija).
+- Hard stop: ako bilo koji test pokaže stvarno curenje između tenanta, sprint staje i
+  Petar odlučuje. Popravka nije deo ovog sprinta.
+
+**Status po gate-ovima:**
+- **Gate 1 ✅ (2026-11-12):** `TenantIsolationReservationsTests.cs` ima 18 slučajeva
+  (12 metoda). Pokriveni su PATCH i DELETE nad tuđom rezervacijom (404, zapis
+  nepromenjen), lista i stats bez podataka iz B, walk-in i javni POST sa tuđim bay-em ili
+  servisom (404 i u B se ništa ne kreira), plus regresija za `?tenantSlug=<B>`. Testovi
+  rade za Owner i Worker. Curenja nema. Hook je `PASS` (build 0 upozorenja i 0 grešaka,
+  68/68 = 50 + 18), a `--filter TenantIsolation` daje 18/18. Reviewer je prvo vratio
+  jedan nalaz: 404 kod odbijanja nije dokazivao razlog, jer kontroler isti 404 vraća za
+  tenant, servis i bay. Rešeno je proverom poruke („Bay not found” / „Service not
+  found”) i sa 3 pozitivne kontrole (201 sa A-ovim ID-jevima). Posle toga `ODOBRENO`.
 
 ## Predlozi zadataka za naredne sprintove
 
