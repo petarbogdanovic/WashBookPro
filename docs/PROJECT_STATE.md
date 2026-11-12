@@ -148,7 +148,7 @@ ima jedan `[Theory]` sa 4 `[InlineData]`, koji se izvršava kao 4 slučaja. Zato
 |---|---|---|---|---|
 | 1 | `TenantIsolationReservationsTests.cs`. Korisnik tenanta A (Owner i Worker) nad podacima tenanta B: `PATCH /reservations/{B-id}/status` → 404 i zapis u bazi nepromenjen; `DELETE /reservations/{B-id}` → 404 i zapis i dalje postoji; `GET /reservations` i `GET /reservations/stats` ne sadrže rezervacije ni brojeve tenanta B; walk-in sa Bay ili Service ID-jem tenanta B → odbijen, u B ne nastaje ništa. **Dopuna (Petar):** javni `POST /reservations` sa slugom tenanta A i Bay ili Service ID-jem tenanta B → odbijen, u B ne nastaje ništa. **Dopuna (Petar), uslovna:** test „token iz A na zahtevu za B“ se piše samo ako se tenant određuje i iz subdomena, sluga ili hedera, a ne samo iz tokena. Na staff endpointima uslov **nije ispunjen** (samo JWT). Predlog orchestratora, koji Petar treba da potvrdi na početku sesije: jeftin regresioni test u kom token iz A i `?tenantSlug=<B>` na `GET /reservations` vraćaju samo podatke tenanta A. | `tester` | hook (build + svi testovi), pa `dotnet test --filter "FullyQualifiedName~TenantIsolation"`; ukupno 50 + N izvršenih, svi zeleni | ✅ |
 | 2 | `TenantIsolationCustomersTests.cs`, posredna provera (Petar odobrio, jer staff endpoint za Customer ne postoji): (a) walk-in u A sa telefonom postojećeg Customer-a iz B pravi novog Customer-a u A, a B-ov ostaje netaknut; (b) `GET /reservations` u A ne otkriva ime ni telefon kupaca iz B; (c) `AppDbContext` sa tenant kontekstom A ne vidi Customer-e iz B (globalni filter). | `tester` | isto kao Gate 1 | ✅ |
-| 3 | Revizija `IgnoreQueryFilters()`, **samo izveštaj, bez koda** (Petar odobrio). Za svaku upotrebu: fajl i linija, endpoint, da li je javni preko sluga i da li ima eksplicitan `TenantId` filter. Tabela ide ovde, a odstupanja se upisuju kao otvoreni nalazi. | `reviewer` | bez build-a; izlaz je tabela u ovom fajlu | ⏳ |
+| 3 | Revizija `IgnoreQueryFilters()`, **samo izveštaj, bez koda** (Petar odobrio). Za svaku upotrebu: fajl i linija, endpoint, da li je javni preko sluga i da li ima eksplicitan `TenantId` filter. Tabela ide ovde, a odstupanja se upisuju kao otvoreni nalazi. | `reviewer` | bez build-a; izlaz je tabela u ovom fajlu | ✅ |
 
 **Odluke uz plan (Petar, 2026-11-12):**
 - Posredna provera izolacije Customer-a (Gate 2) je u redu.
@@ -181,6 +181,35 @@ ima jedan `[Theory]` sa 4 `[InlineData]`, koji se izvršava kao 4 slučaja. Zato
   traži tačnim poređenjem telefona bez normalizacije, pa bi bez uslova po tenantu bio
   pronađen B-ov kupac. Za (c) je potvrdio da testni `ITenantContext` pokreće isti
   globalni filter (`AppDbContext.cs:88`).
+- **Gate 3 ✅ (2026-11-12):** revizija `IgnoreQueryFilters()`, samo izveštaj. U
+  produkciji (`backend/src/`) ima 26 pojava u 8 fajlova, a u testovima 12. Orchestrator
+  je broj proverio grep-om. Od toga je 15 OK, a 11 su odstupanja. Nijedno ne otvara put
+  za curenje između tenanta. Odstupanja su upisana kao otvoreni nalazi T1–T7.
+  Napomena: `Tenant` nije `ITenantScoped`, pa je `IgnoreQueryFilters()` na `db.Tenants`
+  bez efekta. Globalni filter (`AppDbContext.cs:88`) važi za User, Customer,
+  Reservation, Bay i Service. Putanje u tabeli su relativne u odnosu na
+  `backend/src/WashBookPro.Api/`.
+
+| # | Fajl:linija | Pozivalac / endpoint | Javni po slugu | Eksplicitan `TenantId` | Ocena |
+|---|---|---|---|---|---|
+| 1 | Modules/Tenants/TenantsController.cs:14 | GET /tenants (anoniman) | ne | ne, samo `IsActive` | ODSTUPANJE (T1) |
+| 2 | Modules/Tenants/TenantsController.cs:27 | GET /tenants/by-slug/{slug} | da | da, po slugu | OK |
+| 3 | Modules/Tenants/TenantBootstrap.cs:91 | CLI `bootstrap-tenant` | nije endpoint | ne, globalna jedinstvenost sluga | ODSTUPANJE (T6), namerno |
+| 4 | Modules/Tenants/TenantBootstrap.cs:101 | CLI `bootstrap-tenant` | nije endpoint | ne, globalna provera emaila | ODSTUPANJE (T6), namerno |
+| 5–9 | Common/Persistence/DevDataSeed.cs:23, 49, 72, 93, 112 | dev seed (samo Development) | nije endpoint | da | OK |
+| 10 | Modules/Reservations/Data/ReservationSeed.cs:9 | dev seed (samo Development) | nije endpoint | da | OK |
+| 11–12 | Modules/Reservations/BaysController.cs:44, 50 | GET /bays/public?tenantSlug= | da | da | OK |
+| 13–14 | Modules/Reservations/ServicesController.cs:24, 30 | GET /services?tenantSlug= | da | da | OK |
+| 15–17 | Modules/Reservations/ReservationsController.cs:52, 62, 99 | GET /availability | da | da | OK |
+| 18 | Modules/Reservations/ReservationsController.cs:375 | `CreateReservationCoreAsync` (javni POST i walk-in sa JWT) | delimično | da | ODSTUPANJE (T3) |
+| 19 | Modules/Reservations/ReservationsController.cs:380 | isto | delimično | da | ODSTUPANJE (T3) |
+| 20 | Modules/Reservations/ReservationsController.cs:387 | isto, provera konflikta | delimično | **ne**, samo `BayId` | ODSTUPANJE (T3, T4) |
+| 21 | Modules/Reservations/ReservationsController.cs:396 | isto, kupac po telefonu | delimično | da | ODSTUPANJE (T3) |
+| 22 | Modules/Reservations/ReservationsController.cs:452 | isto, tenant za email | delimično | da | ODSTUPANJE (T3) |
+| 23 | Modules/Reservations/ReservationsController.cs:597 | `ResolveTenantAsync` (javni) | da | da, po slugu | OK |
+| 24 | Modules/Auth/Services/AuthService.cs:17 | POST /auth/login | ne | ne, email preko svih tenanata | ODSTUPANJE (T2) |
+| 25 | Modules/Auth/Services/AuthService.cs:24 | POST /auth/login | ne | da, `user.TenantId` | OK |
+| 26 | Modules/Auth/Services/AuthService.cs:39 | POST /auth/refresh | ne | ne, po refresh tokenu | ODSTUPANJE (T5) |
 
 ## Predlozi zadataka za naredne sprintove
 
@@ -239,6 +268,37 @@ Referentni obrazac: booking flow (`web/app/book/[slug]/CategoryStep.tsx:61-63`, 
   auth, usluge i boksove. A8 (same-day cutoff) se preskače 23:00–00:02 po Beogradu.
 - Ostatak P3: inline `toLocaleDateString("sr-Latn-RS", …)` umesto `formatDateSr`
   u `ReservationsView.tsx`, `StatsView.tsx` i `TerminalView.tsx`.
+
+### Iz revizije `IgnoreQueryFilters()` (pilot sprint, Gate 3, 2026-11-12)
+
+Nijedno odstupanje danas ne otvara put za curenje između tenanta. Tabela je u sekciji
+probnog sprinta.
+
+- **T1 — `GET /tenants`** (`TenantsController.cs:14`) je anoniman, nema rate limit i
+  vraća Id, Name i Slug svih aktivnih tenanta. Podaci tenanta ne cure, ali je to
+  javni spisak perionica, što liči na odloženi marketplace. Treba odlučiti da li
+  endpoint ostaje.
+- **T2 — Login baca 500 ako isti email postoji u dva tenanta** (`AuthService.cs:17-18`).
+  Login traži korisnika sa `SingleOrDefaultAsync(u => u.Email == …)` preko svih
+  tenanata, a jedinstveni indeks je samo `(TenantId, Email)` (`AppDbContext.cs:63`).
+  Izuzetak se ne hvata. Danas to sprečava samo provera u `TenantBootstrap` (:100–102).
+  To je greška ispravnosti, a ne curenje. Moguća rešenja: globalno jedinstven email
+  ili login sa slugom (odluka Petra, verovatno ADR).
+- **T3 — Walk-in ide kroz `IgnoreQueryFilters()` u JWT toku** (`ReservationsController.cs`
+  :375, 380, 396, 452, kroz `CreateReservationCoreAsync`). Svaki upit ima eksplicitan
+  `TenantId`, ali je pravilo iz CLAUDE.md prekršeno. Već je planiran poseban zadatak po
+  pravilu plan → potvrda → kod.
+- **T4 — Provera konflikta bez `TenantId`** (`ReservationsController.cs:387`). Bezbedno
+  je, jer je bay prethodno potvrđen u tenantu i vraća se samo bool. Predlog je dodati
+  `r.TenantId == tenantId`, u istom zadatku kao T3.
+- **T5 — `POST /auth/refresh`** (`AuthService.cs:39`) traži korisnika po tokenu preko svih
+  tenanata, što je bezbedno, jer je token slučajan GUID. Endpoint nema rate limit.
+  Izuzetak treba dokumentovati.
+- **T6 — Dozvoljeni izuzeci koje treba dokumentovati:** globalne provere jedinstvenosti
+  u `TenantBootstrap.cs:91` i `:101` (samo CLI).
+- **T7 — `FindAsync` u `CustomerAuthController.cs`** (:159, 173, 196, 229) nad
+  `CustomerAccount`. Taj entitet nije `ITenantScoped`, pa curenja nema, ali je to
+  suprotno pravilu „uvek `FirstOrDefaultAsync`".
 
 ---
 
