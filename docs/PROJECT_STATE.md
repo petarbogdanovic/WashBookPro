@@ -228,7 +228,7 @@ ili kolona jeste hard stop. Polazno stanje: 73 testa.
 |---|---|---|---|---|
 | 1 | `StaffEmail.Normalize` (`Trim` + `ToLowerInvariant`) u `AuthService.LoginAsync`, `TenantBootstrap.RunAsync` i `DevDataSeed`. Prazan email u servisu daje 401, a ne `NullReferenceException`. Provera da su owner i worker različiti radi nad normalizovanim vrednostima. | `backend-dev` | hook (build + svi testovi), 73/73 | ✅ |
 | 2 | `AppDbContext`: unique indeks na `Email` umesto `(TenantId, Email)` i `HasCheckConstraint` `"Email" = lower(btrim("Email"))`. Migracija `MakeStaffEmailGloballyUnique`: prvo `UPDATE`, pa indeks i `CHECK`. `Down()` vraća sve na staro. | `backend-dev` | hook, pa `docker compose up --build -d` i `\d "Users"` u psql-u (unique indeks na `Email`, `CHECK` postoji, stari indeks ne postoji) | ✅ |
-| 3 | `StaffEmailUniquenessTests.cs`: isti email u drugom tenantu daje `23505`; upis `OWNER@…` mimo aplikacije daje `23514`; bootstrap sa `OWNER@…` vraća `EmailAlreadyExists`; login sa `OWNER@…` i sa razmacima daje 200; ispravan email koji ne postoji daje 401; `null` i prazan email preko HTTP-a daju 400 (validacija `[ApiController]`, servis se ne poziva), a nikad 500; bootstrap sa owner `a@x.rs` i worker `" A@x.rs "` vraća `InvalidConfiguration`. **Ispravka (2026-11-12, nalaz reviewer-a):** prvobitni kriterijum „`null` email daje 401” bio je pogrešan, jer validacija modela odbija `null` sa 400 pre poziva servisa. | `tester` | hook, 73 + N, svi zeleni | ⏳ |
+| 3 | `StaffEmailUniquenessTests.cs`: isti email u drugom tenantu daje `23505`; upis `OWNER@…` mimo aplikacije daje `23514`; bootstrap sa `OWNER@…` vraća `EmailAlreadyExists`; login sa `OWNER@…` i sa razmacima daje 200; ispravan email koji ne postoji daje 401; `null` email preko HTTP-a daje 400 (validacija `[ApiController]`); `""` i email od samih razmaka daju 401 (zaštita u servisu); nikad 500; bootstrap sa owner `a@x.rs` i worker `" A@x.rs "` vraća `InvalidConfiguration`. **Ispravka (2026-11-12, nalaz reviewer-a):** prvobitni kriterijum „`null` email daje 401” bio je pogrešan, jer validacija modela odbija `null` sa 400 pre poziva servisa. **Druga ispravka (Gate 3, empirijski):** `""` prolazi validaciju modela i dobija 401 iz servisa. Ranija tvrdnja da i `""` daje 400 nije bila proverena. | `tester` | hook, 73 + 15 = 88, svi zeleni | ✅ |
 | 4 | Pravi HTTP na `localhost:8080`: `POST /auth/login` sa `owner@devwash.local`, sa `OWNER@devwash.local` i sa `" owner@devwash.local "`. | orchestrator | sva tri vraćaju 200 | ⏳ |
 
 **Status po gate-ovima:**
@@ -262,6 +262,21 @@ ili kolona jeste hard stop. Polazno stanje: 73 testa.
     duplikat oborio celu migraciju u transakciji, glasno.
   - **Uočeno, van opsega:** `Users` nema strani ključ na `Tenants`. Upisano je u
     otvorene nalaze.
+- **Gate 3 ✅ (2026-11-12):** nov `StaffEmailUniquenessTests.cs` sa 15 testova.
+  Produkcioni kod nije menjan.
+  - Pokriveno: `23505` na `IX_Users_Email` za isti email u drugom tenantu; `23514` na
+    `CK_Users_Email_Normalized` za velika slova i za razmake, sa lowercase blizancem i
+    bez njega; bootstrap (`EmailAlreadyExists` bez kreiranja ičega, `InvalidConfiguration`
+    za owner = worker posle normalizacije, normalizovano čuvanje); login (velika slova i
+    razmaci daju 200, nepostojeći email 401, `null` 400, `""` i sami razmaci 401).
+  - Prvi hook je bio `FAIL` (86/87): test je očekivao 400 za `""`, a stvarno je 401.
+    Kriterijum je ispravljen prema empirijskom rezultatu (vidi tabelu). Test tvrdi
+    tačno 401 i dodat je slučaj sa samim razmacima.
+  - Konačan hook: `PASS` (build 0/0, 88/88).
+  - Reviewer: `ODOBRENO`, bez nalaza. Napomena: bootstrap testovi porede broj
+    tenanata pre i posle, što je sigurno dok su sve test klase u `ApiCollection`
+    (serijsko izvršavanje). Testovi pored toga proveravaju i odsustvo konkretnog
+    sluga i emaila.
 
 ## Predlozi zadataka za naredne sprintove
 
