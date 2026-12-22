@@ -8,6 +8,7 @@ import {
   CalendarDays,
   LayoutDashboard,
   LogOut,
+  Users,
   WashingMachine,
   Wrench,
 } from "lucide-react";
@@ -32,7 +33,12 @@ const navItems = [
     label: "Usluge",
     href: "/dashboard/services",
     icon: Wrench,
-  }
+  },
+  {
+    label: "Radnici",
+    href: "/dashboard/workers",
+    icon: Users,
+  },
 ];
 
 export function DashboardSidebar() {
@@ -54,30 +60,31 @@ export function DashboardSidebar() {
     router.push("/login");
   }
 
+  // Below md the sidebar becomes a top bar, so a phone gets the full width.
   return (
-    <aside className="flex w-56 flex-col border-r border-gray-200 bg-white">
+    <aside className="flex flex-col border-b border-[var(--wb-border)] bg-[var(--wb-surface)] md:w-56 md:shrink-0 md:border-r md:border-b-0">
       {/* Logo / naziv */}
-      <div className="border-b border-gray-200 px-4 py-5">
-        <p className="text-xs font-medium uppercase tracking-wider text-gray-400">
-          Car Wash
+      <div className="border-b border-[var(--wb-border)] px-4 py-3 md:py-5">
+        <p className="font-mono text-xs font-medium uppercase tracking-wider text-[var(--wb-muted)]">
+          Autopraonica
         </p>
-        <p className="mt-0.5 truncate text-sm font-semibold text-gray-800">
+        <p className="mt-0.5 truncate text-sm font-semibold text-[var(--wb-fg)]">
           {tenantSlug ?? "—"}
         </p>
       </div>
 
       {/* Navigacija */}
-      <nav className="flex-1 space-y-1 px-2 py-4">
+      <nav className="flex flex-wrap gap-1 px-2 py-2 md:flex-1 md:flex-col md:flex-nowrap md:py-4">
         {navItems.map(({ label, href, icon: Icon }) => {
           const active = pathname.startsWith(href);
           return (
             <Link
               key={href}
               href={href}
-              className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+              className={`flex min-h-11 items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors md:gap-3 ${
                 active
-                  ? "bg-blue-50 text-blue-700"
-                  : "text-gray-600 hover:bg-gray-100 hover:text-gray-900"
+                  ? "bg-[var(--wb-accent)]/10 text-[var(--wb-accent-text)]"
+                  : "text-[var(--wb-muted)] hover:bg-[var(--wb-surface-muted)] hover:text-[var(--wb-fg)]"
               }`}
             >
               <Icon className="h-4 w-4 shrink-0" />
@@ -85,18 +92,15 @@ export function DashboardSidebar() {
             </Link>
           );
         })}
-      </nav>
-
-      {/* Logout */}
-      <div className="border-t border-gray-200 px-2 py-4">
+        {/* Logout */}
         <button
           onClick={handleLogout}
-          className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900"
+          className="flex min-h-11 items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-[var(--wb-muted)] transition-colors hover:bg-[var(--wb-surface-muted)] hover:text-[var(--wb-fg)] md:mt-auto md:gap-3"
         >
           <LogOut className="h-4 w-4 shrink-0" />
           Odjavi se
         </button>
-      </div>
+      </nav>
     </aside>
   );
 }

@@ -306,7 +306,7 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
 | 4 | `Wash` i `AuditLog` (API): početak i kraj pranja, ista transakcija, bez duplikata. | `backend-dev`, `tester` | `~WashTests` i `~WashAuditTests`, pa pravi HTTP na `localhost:8080` | ✅ |
 | 5 | Ispravke (API): izmena cene, storno, „nije došao“; `PATCH status` ne može da završi pranje; telefonska rezervacija bez obaveznog emaila. | `backend-dev`, `tester` | `~Audit`: svaka izmena ima staru i novu vrednost | |
 | 6 | Izolacija i uloge za sve staff endpointe, stare i nove; kupčev token dobija 403. | `tester` | `~TenantIsolation` i `~Roles` | |
-| 7 | Stranica „Radnici“ za vlasnika: dodavanje, PIN, isključivanje. | `frontend-dev` | `playwright test workers` | |
+| 7 | Stranica „Radnici“ za vlasnika: dodavanje, PIN, isključivanje. | `frontend-dev` | `playwright test workers` | ✅ |
 | 8 | Terminal, prikaz dana: teme, strelice, kalendar, „Danas“, najmanje 56 px. | `frontend-dev` | `playwright test terminal-day` na 1280×800 i 800×1280, pa `design-reviewer` | ✅ |
 | 9 | Terminal, početak pranja: pločice, krugovi radnika, PIN, odjava posle 2 min. | `frontend-dev` | `playwright test wash-start`: dva radnika zaredom, svako pranje na pravo ime | |
 | 10 | Terminal, kraj: naplata, ispravka cene, storno, rad bez interneta. | `frontend-dev` | `playwright test wash-finish`, sa prekidom mreže i bez duplikata | |
@@ -324,7 +324,7 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
   - Hook: `PASS` (`tsc`). Playwright `session`: 14/14 na Docker web-u.
   - Reviewer: jedan važan nalaz (spor odgovor je mogao da vrati tokene prethodnog
     korisnika) i dva sitna. Ispravljeno i pokriveno testom, zatim `ODOBRENO`.
-  - Otvoreno: S1 i S2 u „Otvoreni nalazi“.
+  - Otvoreno: S1 u „Otvoreni nalazi“ (S2 je rešen u Gate 7).
 - **Gate 2 ✅ (2026-12-22):** kreiranje rezervacije zaključava red boksa (`FOR UPDATE`), pa u
   istoj transakciji proverava preklapanje i upisuje. Mejl ide tek posle commit-a. Online
   rezervacija je odmah `Confirmed`, a `NoShow = 5` oslobađa termin.
@@ -364,6 +364,13 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
   - Reviewer: jedan važan nalaz (ćirilična i latinična tablica bile su dva vozila; sada se prima
     samo latinica) i dva sitna. Ispravljeno, zatim `ODOBRENO`.
   - Otvoreno: S4 i S5. `priceReason` je slobodan tekst i ulazi u audit log.
+- **Gate 7 ✅ (2026-12-22):** stranica „Radnici“ za vlasnika: dodavanje, preimenovanje, novi PIN,
+  isključivanje i ponovno uključivanje, i na telefonu. Meni dashboarda je ispod `md` gornja traka.
+  Rešen je i S2: pogrešna lozinka sada prikazuje poruku.
+  - Hook: `PASS` (`tsc`). Playwright `workers`, `session` i `terminal-day`: 51/51. Stranica je
+    posebno proverena u pregledaču sa pravim API-jem.
+  - Reviewer: jedan važan nalaz (zakasneli odgovor je zatvarao otvoren dijalog) i tri sitna;
+    `design-reviewer`: četiri sitna. Ispravljeno, zatim oba `ODOBRENO`.
 
 ## Predlozi zadataka za naredne sprintove
 
@@ -418,9 +425,6 @@ Referentni obrazac: booking flow (`web/app/book/[slug]/CategoryStep.tsx:61-63`, 
   token, a odgovor se izgubi zbog prekida mreže, tablet ostaje sa poništenim tokenom i sledeći
   pokušaj ga odjavi (`AuthService.cs:49-52`). Predlog: kratak period u kome važi i prethodni
   token. Odluka najkasnije u A2 Gate 11, uz `security-reviewer`.
-- **S2, pogrešna lozinka bez poruke** (A2 Gate 1, postojalo i ranije, samo iz koda): 401 sa
-  `/auth/login` ide kroz osvežavanje tokena i ponovo učita `/login`, pa se poruka verovatno
-  izgubi. Predlog: rešiti u A2 Gate 7.
 - **S3, dupli kupac** (A2 Gate 2): dve istovremene prve rezervacije sa istim telefonom na
   različitim boksovima mogu da naprave dva kupca. Posle pilota.
 - **S4, cena usluge bez provere** (A2 Gate 4, 2026-12-22): `ServicesController` prima bilo koju

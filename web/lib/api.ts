@@ -37,7 +37,8 @@ export async function apiFetch<T>(
   const sentToken = token ?? (typeof window !== "undefined" ? getAccessToken() : null);
   let response = await send(sentToken);
 
-  if (response.status === 401 && !token) {
+  // A 401 from the login request means wrong credentials, not an expired session.
+  if (response.status === 401 && !token && path !== "/auth/login") {
     // A request that finishes late may find the token already renewed.
     const current = getAccessToken();
     const result = current && current !== sentToken ? "refreshed" : await tryRefresh();

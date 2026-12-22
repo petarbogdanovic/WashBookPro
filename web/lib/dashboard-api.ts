@@ -58,6 +58,30 @@ export async function deleteBay(id: string): Promise<void> {
   return apiFetch<void>(`/bays/${id}`, { method: "DELETE" });
 }
 
+export type WorkerItem = {
+  id: string;
+  name: string;
+  isActive: boolean;
+  isLocked: boolean;
+};
+
+export async function getWorkers(): Promise<WorkerItem[]> {
+  return apiFetch<WorkerItem[]>(`/workers`);
+}
+
+export async function createWorker(name: string, pin: string): Promise<WorkerItem> {
+  return apiFetch<WorkerItem>(`/workers`, { method: "POST", body: { name, pin } });
+}
+
+export async function updateWorker(id: string, data: { name?: string; isActive?: boolean }): Promise<WorkerItem> {
+  return apiFetch<WorkerItem>(`/workers/${id}`, { method: "PATCH", body: data });
+}
+
+// Also unlocks a locked worker.
+export async function setWorkerPin(id: string, pin: string): Promise<void> {
+  return apiFetch<void>(`/workers/${id}/pin`, { method: "PUT", body: { pin } });
+}
+
 export type ServiceItem = {
   id: string;
   name: string;
