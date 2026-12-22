@@ -2,7 +2,7 @@
 
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { getRole, getTenantSlug, login } from "@/lib/auth";
+import { getRole, getTenantSlug, login, setAuthedCookie } from "@/lib/auth";
 import { ApiError } from "@/lib/api";
 
 function LoginForm() {
@@ -22,7 +22,7 @@ function LoginForm() {
 
     try {
       await login({ email, password });
-      document.cookie = "washbook_authed=1; path=/; max-age=86400; SameSite=Strict";
+      setAuthedCookie();
       // router.push(from);
       const role = getRole(); 
         if (role === "Owner") {

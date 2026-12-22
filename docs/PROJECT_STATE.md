@@ -300,7 +300,7 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
 | Gate | Zadatak | Agent | Gate komanda | Stanje |
 |---|---|---|---|---|
 | 0 | Priprema: spajanje `origin/main`, dozvole, guard, novi agenti, `CLAUDE.md`, plan, ADR-032, ideje. | orchestrator | CI na PR-u zelen (88 testova); provera guard-a 26/26 | ✅ |
-| 1 | Sesija na tabletu: osvežavanje tokena u svim pozivima terminala, istovremeni pozivi ne odjavljuju, prijava duža od 24 h. Uvodi se Playwright. | `frontend-dev` | `playwright test session` | |
+| 1 | Sesija na tabletu: osvežavanje tokena u svim pozivima terminala, istovremeni pozivi ne odjavljuju, prijava duža od 24 h. Uvodi se Playwright. | `frontend-dev` | `playwright test session` | ✅ |
 | 2 | Bez dvostrukih rezervacija: zaključavanje reda boksa u transakciji, online odmah `Confirmed`, `NoShow` oslobađa termin. | `backend-dev`, `tester` | `~Concurrency`: 10 istovremenih zahteva daje jedan 201 i devet 409 | ✅ |
 | 3 | `Worker` i PIN (API): upravljanje samo za vlasnika, `POST /terminal/session`. | `backend-dev`, `tester` | `~WorkerPin`: pogrešan PIN 403 (ne 401, jer web na 401 ponavlja zahtev i broji grešku dvaput), zaključavanje posle 5, tuđi radnik 404, PIN se ne vraća | |
 | 4 | `Wash` i `AuditLog` (API): početak i kraj pranja, ista transakcija, bez duplikata. | `backend-dev`, `tester` | `~Wash`, pa pravi HTTP na `localhost:8080` | |
@@ -318,6 +318,13 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
   (`78010d0`). CI je zelen, 88/88 testova. Guard propušta push samo na `sprint/<id>`, a
   odbija force, `main`, spajanje PR-ova i neodobrene pakete (26/26 slučajeva).
   - Čeka Petra: spajanje PR #1 i potvrda da probna greška stiže u Sentry.
+- **Gate 1 ✅ (2026-12-22):** terminal sam osvežava prijavu, istovremeni pozivi dele jedno
+  osvežavanje, a prekid mreže više ne odjavljuje. Kolačić traje 7 dana i produžava se.
+  Uveden je Playwright (`web/e2e/`, jedna prijava po ulozi po pokretanju).
+  - Hook: `PASS` (`tsc`). Playwright `session`: 14/14 na Docker web-u.
+  - Reviewer: jedan važan nalaz (spor odgovor je mogao da vrati tokene prethodnog
+    korisnika) i dva sitna. Ispravljeno i pokriveno testom, zatim `ODOBRENO`.
+  - Otvoreno: S1 i S2 u „Otvoreni nalazi“.
 - **Gate 2 ✅ (2026-12-22):** kreiranje rezervacije zaključava red boksa (`FOR UPDATE`), pa u
   istoj transakciji proverava preklapanje i upisuje. Mejl ide tek posle commit-a. Online
   rezervacija je odmah `Confirmed`, a `NoShow = 5` oslobađa termin.

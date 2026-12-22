@@ -24,44 +24,33 @@ export async function apiFetch<T>(
 ): Promise<T> {
   const { method = "GET", body, token } = options;
 
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-  };
+  const send = (authToken: string | null) =>
+    fetch(`${API_URL}${path}`, {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
 
-  const resolvedToken = token ?? (typeof window !== "undefined" ? getAccessToken() : null);
-  if (resolvedToken) {
-    headers["Authorization"] = `Bearer ${resolvedToken}`;
-  }
-  
+  const sentToken = token ?? (typeof window !== "undefined" ? getAccessToken() : null);
+  let response = await send(sentToken);
 
-  const response = await fetch(`${API_URL}${path}`, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  if (response.status === 401 && !token) {
+    // A request that finishes late may find the token already renewed.
+    const current = getAccessToken();
+    const result = current && current !== sentToken ? "refreshed" : await tryRefresh();
 
-  if (response.status === 401 && !options.token) {
-    const refreshed = await tryRefresh();
-    if (refreshed) {
-      const newToken = getAccessToken();
-      const retryResponse = await fetch(`${API_URL}${path}`, {
-        method,
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${newToken}`,
-        },
-        body: body ? JSON.stringify(body) : undefined,
-      });
-      if (!retryResponse.ok) {
-        throw new ApiError(retryResponse.status, retryResponse.statusText);
-      }
-      if (retryResponse.status === 204) return undefined as T;
-      return retryResponse.json() as Promise<T>;
-    } else {
+    if (result === "unavailable") {
+      throw new ApiError(0, "Nije moguće povezati se sa serverom.");
+    }
+    if (result === "expired") {
       logout();
       window.location.href = "/login";
       throw new ApiError(401, "Session expired");
     }
+    response = await send(getAccessToken());
   }
 
   if (!response.ok) {

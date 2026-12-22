@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { getReservations, updateReservationStatus, cancelReservation, type TerminalReservation, type ReservationStatus } from "@/lib/terminal-api";
-import { getAccessToken, logout } from "@/lib/auth";
+import { getAccessToken, getRefreshToken, logout } from "@/lib/auth";
 import { belgradeDateString } from "@/lib/date-format";
 import { useRouter } from "next/navigation";
 import ReservationCard from "./ReservationCard";
@@ -33,10 +33,14 @@ export default function TerminalView({ slug }: Props) {
   const today = belgradeDateString(new Date());
 
   const fetchReservations = useCallback(async () => {
-    const token = getAccessToken();
-    if (!token) { router.push("/login"); return; }
+    // A missing access token alone is fine: apiFetch renews it.
+    if (!getAccessToken() && !getRefreshToken()) {
+      logout();
+      router.replace("/login");
+      return;
+    }
     try {
-      const data = await getReservations(today, token);
+      const data = await getReservations(today);
       setReservations(data);
       setError(null);
     } catch {
@@ -53,11 +57,9 @@ export default function TerminalView({ slug }: Props) {
   }, [fetchReservations]);
 
   async function handleStatusChange(id: string, status: ReservationStatus) {
-    const token = getAccessToken();
-    if (!token) return;
     setActionLoading(id);
     try {
-      await updateReservationStatus(id, status, token);
+      await updateReservationStatus(id, status);
       await fetchReservations();
     } catch {
       setError("Greška pri promeni statusa.");
@@ -67,11 +69,9 @@ export default function TerminalView({ slug }: Props) {
   }
 
   async function handleCancel(id: string) {
-    const token = getAccessToken();
-    if (!token) return;
     setActionLoading(id);
     try {
-      await cancelReservation(id, token);
+      await cancelReservation(id);
       await fetchReservations();
     } catch {
       setError("Greška pri otkazivanju.");

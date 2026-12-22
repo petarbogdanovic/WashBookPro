@@ -41,32 +41,23 @@ export interface WalkInPayload {
 }
 
 export async function getReservations(
-  date: string,
-  token: string
+  date: string
 ): Promise<TerminalReservation[]> {
-  return apiFetch<TerminalReservation[]>(`/reservations?date=${date}`, { token });
+  return apiFetch<TerminalReservation[]>(`/reservations?date=${date}`);
 }
 
 export async function updateReservationStatus(
   id: string,
-  status: ReservationStatus,
-  token: string
+  status: ReservationStatus
 ): Promise<void> {
   return apiFetch<void>(`/reservations/${id}/status`, {
     method: "PATCH",
     body: { status },
-    token,
   });
 }
 
-export async function cancelReservation(
-  id: string,
-  token: string
-): Promise<void> {
-  return apiFetch<void>(`/reservations/${id}`, {
-    method: "DELETE",
-    token,
-  });
+export async function cancelReservation(id: string): Promise<void> {
+  return apiFetch<void>(`/reservations/${id}`, { method: "DELETE" });
 }
 
 export async function getBays(tenantSlug: string): Promise<BayOption[]> {
