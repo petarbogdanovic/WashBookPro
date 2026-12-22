@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.AspNetCore.Mvc;
 using WashBookPro.Api.Common.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -100,7 +101,8 @@ public partial class ReservationsController : ControllerBase
             .Where(r => r.TenantId == tenant.Id &&
                         r.StartsAt < dayEnd.AddMinutes(SlotBufferMinutes) &&
                         r.EndsAt > dayStart.AddMinutes(-SlotBufferMinutes) &&
-                        r.Status != ReservationStatus.Cancelled)
+                        r.Status != ReservationStatus.Cancelled &&
+                        r.Status != ReservationStatus.NoShow)
             .ToListAsync();
 
         // Per-bay free windows, not one global 08:00-anchored grid: each bay's
@@ -307,7 +309,7 @@ public partial class ReservationsController : ControllerBase
             customerPhone: request.CustomerPhone,
             customerEmail: request.CustomerEmail,
             notes: request.Notes,
-            status: ReservationStatus.Pending,
+            status: ReservationStatus.Confirmed,
             createdBy: ReservationCreatedBy.Customer);
 
         return ToCreateReservationResponse(result);
@@ -376,10 +378,23 @@ public partial class ReservationsController : ControllerBase
             .FirstOrDefaultAsync(s => s.Id == serviceId && s.TenantId == tenantId && s.IsActive);
         if (service == null) return new CreateReservationResult(CreateReservationOutcome.ServiceNotFound);
 
-        var bay = await _db.Bays
+        // Disposing without Commit (every early return below) rolls back and
+        // releases the bay lock. Read Committed is enough: each statement gets a
+        // fresh snapshot, so the overlap check, run after the lock is granted, sees
+        // whatever the previous lock holder committed. The app has no retrying
+        // execution strategy, so a manual transaction is allowed.
+        await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+
+        // FOR UPDATE on the bay row serializes creation per bay: without it two
+        // requests can both pass the overlap check before either has inserted.
+        // Not composed with LINQ, so EF sends the statement exactly as written.
+        var lockedBays = await _db.Bays
+            .FromSqlInterpolated(
+                $"""SELECT * FROM "Bays" WHERE "Id" = {bayId} AND "TenantId" = {tenantId} FOR UPDATE""")
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(b => b.Id == bayId && b.TenantId == tenantId && b.IsActive);
-        if (bay == null) return new CreateReservationResult(CreateReservationOutcome.BayNotFound);
+            .ToListAsync();
+        if (lockedBays.SingleOrDefault() is not { IsActive: true })
+            return new CreateReservationResult(CreateReservationOutcome.BayNotFound);
 
         var endsAt = startsAt.AddMinutes(service.DurationMinutes);
 
@@ -388,6 +403,7 @@ public partial class ReservationsController : ControllerBase
             .AnyAsync(r =>
                 r.BayId == bayId &&
                 r.Status != ReservationStatus.Cancelled &&
+                r.Status != ReservationStatus.NoShow &&
                 r.StartsAt < endsAt &&
                 r.EndsAt > startsAt);
         if (conflict) return new CreateReservationResult(CreateReservationOutcome.SlotTaken);
@@ -427,6 +443,9 @@ public partial class ReservationsController : ControllerBase
 
         _db.Reservations.Add(reservation);
         await _db.SaveChangesAsync();
+        // Commit before the email: it must never go out for a rolled back
+        // reservation, and the bay lock must not be held during an external call.
+        await transaction.CommitAsync();
 
         var emailSent = false;
         try
@@ -514,6 +533,11 @@ public partial class ReservationsController : ControllerBase
             .FirstOrDefaultAsync(r => r.Id == id && r.TenantId == tenantId);
         if (reservation is null)
             return NotFound();
+
+        // NoShow has no endpoint yet (Gate 5). The serializer accepts any integer
+        // for an enum, so undefined values have to be rejected here.
+        if (!Enum.IsDefined(request.Status) || request.Status == ReservationStatus.NoShow)
+            return BadRequest("Unsupported reservation status");
 
         if (reservation.Status == ReservationStatus.Completed)
             return BadRequest("Cannot change status of a completed reservation");

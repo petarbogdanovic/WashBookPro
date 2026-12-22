@@ -299,10 +299,10 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
 
 | Gate | Zadatak | Agent | Gate komanda | Stanje |
 |---|---|---|---|---|
-| 0 | Priprema: spajanje `origin/main`, dozvole, guard, novi agenti, `CLAUDE.md`, plan, ADR-032, ideje. | orchestrator | CI na PR-u zelen (88 testova); provera guard-a 26/26 | u toku |
+| 0 | Priprema: spajanje `origin/main`, dozvole, guard, novi agenti, `CLAUDE.md`, plan, ADR-032, ideje. | orchestrator | CI na PR-u zelen (88 testova); provera guard-a 26/26 | ✅ |
 | 1 | Sesija na tabletu: osvežavanje tokena u svim pozivima terminala, istovremeni pozivi ne odjavljuju, prijava duža od 24 h. Uvodi se Playwright. | `frontend-dev` | `playwright test session` | |
-| 2 | Bez dvostrukih rezervacija: zaključavanje reda boksa u transakciji, online odmah `Confirmed`, `NoShow` oslobađa termin. | `backend-dev`, `tester` | `~Concurrency`: 10 istovremenih zahteva daje jedan 201 i devet 409 | |
-| 3 | `Worker` i PIN (API): upravljanje samo za vlasnika, `POST /terminal/session`. | `backend-dev`, `tester` | `~WorkerPin`: pogrešan PIN 401, zaključavanje posle 5, tuđi radnik 404, PIN se ne vraća | |
+| 2 | Bez dvostrukih rezervacija: zaključavanje reda boksa u transakciji, online odmah `Confirmed`, `NoShow` oslobađa termin. | `backend-dev`, `tester` | `~Concurrency`: 10 istovremenih zahteva daje jedan 201 i devet 409 | ✅ |
+| 3 | `Worker` i PIN (API): upravljanje samo za vlasnika, `POST /terminal/session`. | `backend-dev`, `tester` | `~WorkerPin`: pogrešan PIN 403 (ne 401, jer web na 401 ponavlja zahtev i broji grešku dvaput), zaključavanje posle 5, tuđi radnik 404, PIN se ne vraća | |
 | 4 | `Wash` i `AuditLog` (API): početak i kraj pranja, ista transakcija, bez duplikata. | `backend-dev`, `tester` | `~Wash`, pa pravi HTTP na `localhost:8080` | |
 | 5 | Ispravke (API): izmena cene, storno, „nije došao“; `PATCH status` ne može da završi pranje; telefonska rezervacija bez obaveznog emaila. | `backend-dev`, `tester` | `~Audit`: svaka izmena ima staru i novu vrednost | |
 | 6 | Izolacija i uloge za sve staff endpointe, stare i nove; kupčev token dobija 403. | `tester` | `~TenantIsolation` i `~Roles` | |
@@ -313,6 +313,22 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
 | 11 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | |
 
 **Status po gate-ovima:**
+
+- **Gate 0 ✅ (2026-12-22):** `origin/main` je spojen u t2 bez konflikata i otvoren je PR #1
+  (`78010d0`). CI je zelen, 88/88 testova. Guard propušta push samo na `sprint/<id>`, a
+  odbija force, `main`, spajanje PR-ova i neodobrene pakete (26/26 slučajeva).
+  - Čeka Petra: spajanje PR #1 i potvrda da probna greška stiže u Sentry.
+- **Gate 2 ✅ (2026-12-22):** kreiranje rezervacije zaključava red boksa (`FOR UPDATE`), pa u
+  istoj transakciji proverava preklapanje i upisuje. Mejl ide tek posle commit-a. Online
+  rezervacija je odmah `Confirmed`, a `NoShow = 5` oslobađa termin.
+  - Dokaz na starom kodu: 10 istovremenih zahteva za isti termin dalo je 10 rezervacija. Sada
+    daje jednu i devet 409.
+  - Hook: `PASS`, 94/94 (88 + 6). U `CreateReservationTests.cs` promenjena su samo dva
+    unapred odobrena očekivanja.
+  - Reviewer: jedan sitan nalaz (`FakeEmailService` nije bio bezbedan za paralelne pozive).
+    Ispravljeno, zatim `ODOBRENO`.
+  - Za Gate 5: `PATCH status` i dalje može da vrati otkazanu rezervaciju bez provere
+    preklapanja.
 
 ## Predlozi zadataka za naredne sprintove
 
@@ -363,6 +379,15 @@ Referentni obrazac: booking flow (`web/app/book/[slug]/CategoryStep.tsx:61-63`, 
 
 ### Ostalo
 
+- **S1, izgubljen odgovor na refresh** (A2 Gate 1, 2026-12-22): ako server zameni refresh
+  token, a odgovor se izgubi zbog prekida mreže, tablet ostaje sa poništenim tokenom i sledeći
+  pokušaj ga odjavi (`AuthService.cs:49-52`). Predlog: kratak period u kome važi i prethodni
+  token. Odluka najkasnije u A2 Gate 11, uz `security-reviewer`.
+- **S2, pogrešna lozinka bez poruke** (A2 Gate 1, postojalo i ranije, samo iz koda): 401 sa
+  `/auth/login` ide kroz osvežavanje tokena i ponovo učita `/login`, pa se poruka verovatno
+  izgubi. Predlog: rešiti u A2 Gate 7.
+- **S3, dupli kupac** (A2 Gate 2): dve istovremene prve rezervacije sa istim telefonom na
+  različitim boksovima mogu da naprave dva kupca. Posle pilota.
 - Walk-in UI (`WalkInDialog`) ignoriše `emailSent` iz odgovora (iz P2).
 - Panel "Pregled rezervacije" na booking flow-u prikazuje `undefined · …` u redu
   "Kategorija" (viđeno u P2, nije dijagnostikovano).
