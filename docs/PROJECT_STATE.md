@@ -303,7 +303,7 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
 | 1 | Sesija na tabletu: osvežavanje tokena u svim pozivima terminala, istovremeni pozivi ne odjavljuju, prijava duža od 24 h. Uvodi se Playwright. | `frontend-dev` | `playwright test session` | ✅ |
 | 2 | Bez dvostrukih rezervacija: zaključavanje reda boksa u transakciji, online odmah `Confirmed`, `NoShow` oslobađa termin. | `backend-dev`, `tester` | `~Concurrency`: 10 istovremenih zahteva daje jedan 201 i devet 409 | ✅ |
 | 3 | `Worker` i PIN (API): upravljanje samo za vlasnika, `POST /terminal/session`. | `backend-dev`, `tester` | `~WorkerPin`: pogrešan PIN 403 (ne 401, jer web na 401 ponavlja zahtev i broji grešku dvaput), zaključavanje posle 5, tuđi radnik 404, PIN se ne vraća | ✅ |
-| 4 | `Wash` i `AuditLog` (API): početak i kraj pranja, ista transakcija, bez duplikata. | `backend-dev`, `tester` | `~Wash`, pa pravi HTTP na `localhost:8080` | |
+| 4 | `Wash` i `AuditLog` (API): početak i kraj pranja, ista transakcija, bez duplikata. | `backend-dev`, `tester` | `~WashTests` i `~WashAuditTests`, pa pravi HTTP na `localhost:8080` | ✅ |
 | 5 | Ispravke (API): izmena cene, storno, „nije došao“; `PATCH status` ne može da završi pranje; telefonska rezervacija bez obaveznog emaila. | `backend-dev`, `tester` | `~Audit`: svaka izmena ima staru i novu vrednost | |
 | 6 | Izolacija i uloge za sve staff endpointe, stare i nove; kupčev token dobija 403. | `tester` | `~TenantIsolation` i `~Roles` | |
 | 7 | Stranica „Radnici“ za vlasnika: dodavanje, PIN, isključivanje. | `frontend-dev` | `playwright test workers` | |
@@ -356,6 +356,14 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
     potvrde otkazivanja) i tri sitne, zatim `ODOBRENO`. Naziv „Walk-in“ menja Gate 9.
   - Za Gate 5: `DELETE /reservations/{id}` ne sme da otkaže pranje koje je u toku.
   - Za A3: dashboard vlasnika nema naziv ni boju za status 5 („Nije došao“).
+- **Gate 4 ✅ (2026-12-22):** modul `Modules/Washes`: `POST /washes`, `POST /washes/{id}/complete` i
+  `GET /washes?date=`. Radnik dolazi samo iz PIN tokena, isključen radnik dobija 403, a audit red
+  se upisuje u istoj transakciji. Ponovljen zahtev sa istim ID-jem ne pravi duplikat. Migracija
+  `AddWashesAndAuditLog` samo dodaje dve tabele i primenjena je na dev bazu.
+  - Hook: `PASS`, 196/196 (118 + 78). Pravi HTTP: 16/16, audit redovi provereni u bazi.
+  - Reviewer: jedan važan nalaz (ćirilična i latinična tablica bile su dva vozila; sada se prima
+    samo latinica) i dva sitna. Ispravljeno, zatim `ODOBRENO`.
+  - Otvoreno: S4 i S5. `priceReason` je slobodan tekst i ulazi u audit log.
 
 ## Predlozi zadataka za naredne sprintove
 
@@ -415,6 +423,11 @@ Referentni obrazac: booking flow (`web/app/book/[slug]/CategoryStep.tsx:61-63`, 
   izgubi. Predlog: rešiti u A2 Gate 7.
 - **S3, dupli kupac** (A2 Gate 2): dve istovremene prve rezervacije sa istim telefonom na
   različitim boksovima mogu da naprave dva kupca. Posle pilota.
+- **S4, cena usluge bez provere** (A2 Gate 4, 2026-12-22): `ServicesController` prima bilo koju
+  cenu. Usluga skuplja od 1.000.000 RSD ne može da se naplati, a od 100.000.000 početak pranja
+  vraća 500. Predlog: rešiti u A3, uz podešavanja perionice.
+- **S5, tablica iz online rezervacije se ne proverava** (A2 Gate 4): može da bude ćirilična, a
+  pranje prima samo latinicu. Terminal mora da ponudi ispravku tablice (A2 Gate 9).
 - Walk-in UI (`WalkInDialog`) ignoriše `emailSent` iz odgovora (iz P2).
 - Panel "Pregled rezervacije" na booking flow-u prikazuje `undefined · …` u redu
   "Kategorija" (viđeno u P2, nije dijagnostikovano).

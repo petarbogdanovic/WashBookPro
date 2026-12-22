@@ -10,6 +10,7 @@ using WashBookPro.Api.Common.Persistence;
 using WashBookPro.Api.Modules.Auth.Services;
 using Microsoft.AspNetCore.Authentication.Google;
 using WashBookPro.Api.Modules.Tenants;
+using WashBookPro.Api.Modules.Washes;
 using WashBookPro.Api.Modules.Workers;
 using Serilog;
 using Serilog.Events;
@@ -74,6 +75,7 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ITenantContext, HttpContextTenantContext>();
 builder.Services.AddScoped<IWorkerContext, HttpContextWorkerContext>();
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<IAuditWriter, AuditWriter>();
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Default")));

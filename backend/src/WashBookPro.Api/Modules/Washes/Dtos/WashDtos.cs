@@ -1,0 +1,29 @@
+using WashBookPro.Api.Modules.Washes.Entities;
+
+namespace WashBookPro.Api.Modules.Washes.Dtos;
+
+// Nullable where a missing value needs its own { error } answer. No worker id:
+// the worker always comes from the token.
+public record StartWashRequest(Guid Id, Guid? ReservationId, Guid BayId, Guid ServiceId, string? PlateNumber);
+
+public record CompleteWashRequest(PaymentMethod? PaymentMethod, decimal? PriceRsd, string? PriceReason);
+
+public record NamedRef(Guid Id, string Name);
+
+public record WashResponse(
+    Guid Id,
+    Guid? ReservationId,
+    string PlateNumber,
+    WashStatus Status,
+    DateTime StartedAt,
+    DateTime? CompletedAt,
+    decimal ListPriceRsd,
+    decimal? PriceRsd,
+    string? PriceReason,
+    PaymentMethod? PaymentMethod,
+    DateTime? VoidedAt,
+    string? VoidReason,
+    NamedRef Bay,
+    NamedRef Service,
+    NamedRef StartedBy,
+    NamedRef? CompletedBy);

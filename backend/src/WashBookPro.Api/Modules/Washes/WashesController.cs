@@ -1,0 +1,311 @@
+using System.Data;
+using System.Globalization;
+using System.Linq.Expressions;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using WashBookPro.Api.Common.Persistence;
+using WashBookPro.Api.Modules.Reservations.Entities;
+using WashBookPro.Api.Modules.Washes.Dtos;
+using WashBookPro.Api.Modules.Washes.Entities;
+using WashBookPro.Api.Modules.Workers;
+using WashBookPro.Api.Modules.Workers.Entities;
+
+namespace WashBookPro.Api.Modules.Washes;
+
+// Recording real washes (ADR-032). Writes need the worker who entered a PIN.
+[ApiController]
+[Route("washes")]
+[Authorize(Roles = "Worker,Owner")]
+public class WashesController(
+    AppDbContext db,
+    ITenantContext tenantContext,
+    IWorkerContext workerContext,
+    IAuditWriter audit,
+    TimeProvider timeProvider) : ControllerBase
+{
+    private const decimal MaxPriceRsd = 1_000_000;
+
+    // 403 and not 401: the web client answers 401 by refreshing and repeating.
+    private const string PinRequiredError = "Potreban je PIN radnika.";
+    private const string WorkerInactiveError = "Radnik više nije aktivan.";
+    private const string IdRequiredError = "ID pranja je obavezan.";
+    private const string PlateError = "Unesite ispravnu tablicu (od 2 do 16 slova i cifara).";
+    private const string PlateNotLatinError = "Unesite tablicu latinicom.";
+    private const string BayNotFoundError = "Boks nije pronađen.";
+    private const string ServiceNotFoundError = "Usluga nije pronađena.";
+    private const string ReservationNotFoundError = "Rezervacija nije pronađena.";
+    private const string ReservationStateError = "Iz ove rezervacije pranje ne može da se započne.";
+    private const string ReservationTakenError = "Za ovu rezervaciju već postoji pranje.";
+    private const string IdTakenError = "Pranje sa ovim ID-jem već postoji.";
+    private const string WashNotFoundError = "Pranje nije pronađeno.";
+    private const string VoidedError = "Pranje je stornirano.";
+    private const string AlreadyCompletedError = "Pranje je već naplaćeno sa drugim podacima.";
+    private const string PaymentMethodError = "Izaberite način plaćanja.";
+    private const string PriceError = "Unesite ispravnu cenu (od 0 do 1.000.000, najviše dve decimale).";
+    private const string PriceReasonRequiredError = "Unesite razlog niže cene.";
+    private const string PriceReasonTooLongError = "Razlog može imati najviše 200 znakova.";
+    private const string DateError = "Unesite datum u formatu GGGG-MM-DD.";
+
+    private static readonly TimeZoneInfo BelgradeTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Belgrade");
+
+    private static readonly Expression<Func<Wash, WashResponse>> ToResponse = w => new WashResponse(
+        w.Id,
+        w.ReservationId,
+        w.PlateNumber,
+        w.VoidedAt != null ? WashStatus.Voided
+            : w.CompletedAt != null ? WashStatus.Completed
+            : WashStatus.InProgress,
+        w.StartedAt,
+        w.CompletedAt,
+        w.ListPriceRsd,
+        w.PriceRsd,
+        w.PriceReason,
+        w.PaymentMethod,
+        w.VoidedAt,
+        w.VoidReason,
+        new NamedRef(w.Bay.Id, w.Bay.Name),
+        new NamedRef(w.Service.Id, w.Service.Name),
+        new NamedRef(w.StartedBy.Id, w.StartedBy.Name),
+        w.CompletedBy == null ? null : new NamedRef(w.CompletedBy.Id, w.CompletedBy.Name));
+
+    [HttpPost]
+    public async Task<IActionResult> Start([FromBody] StartWashRequest req)
+    {
+        if (tenantContext.TenantId is not { } tenantId) return Unauthorized();
+        var (worker, denied) = await GetActiveWorkerAsync(tenantId);
+        if (worker is null) return denied!;
+
+        if (req.Id == Guid.Empty) return BadRequest(new { error = IdRequiredError });
+        if (PlateNumber.Normalize(req.PlateNumber, out var nonLatin) is not { } plate)
+            return BadRequest(new { error = nonLatin ? PlateNotLatinError : PlateError });
+
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+
+        // Serializes requests with the same wash id: a parallel repeat waits here and
+        // then finds the committed wash below, before any check that the first one
+        // has made false (the reservation is InProgress by then).
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({req.Id.ToString()}, 0))");
+
+        var existing = await db.Washes.FirstOrDefaultAsync(w => w.Id == req.Id && w.TenantId == tenantId);
+        if (existing is not null)
+        {
+            var same = existing.ReservationId == req.ReservationId
+                && existing.BayId == req.BayId
+                && existing.ServiceId == req.ServiceId
+                && existing.PlateNumber == plate;
+            return same ? Ok(await GetResponseAsync(req.Id)) : Conflict(new { error = IdTakenError });
+        }
+
+        Reservation? reservation = null;
+        if (req.ReservationId is { } reservationId)
+        {
+            reservation = await LockReservationAsync(reservationId, tenantId);
+            if (reservation is null) return NotFound(new { error = ReservationNotFoundError });
+        }
+
+        if (!await db.Bays.AnyAsync(b => b.Id == req.BayId && b.TenantId == tenantId && b.IsActive))
+            return NotFound(new { error = BayNotFoundError });
+
+        var service = await db.Services
+            .FirstOrDefaultAsync(s => s.Id == req.ServiceId && s.TenantId == tenantId && s.IsActive);
+        if (service is null) return NotFound(new { error = ServiceNotFoundError });
+
+        if (reservation is not null
+            && reservation.Status is not (ReservationStatus.Pending or ReservationStatus.Confirmed))
+            return Conflict(new { error = ReservationStateError });
+
+        // No availability check: a wash is a fact, the schedule is a plan (ADR-032).
+        var wash = new Wash
+        {
+            Id = req.Id,
+            TenantId = tenantId,
+            ReservationId = reservation?.Id,
+            BayId = req.BayId,
+            ServiceId = service.Id,
+            PlateNumber = plate,
+            StartedByWorkerId = worker.Id,
+            StartedAt = UtcNow(),
+            // Rounded to the column's scale here, so the audit row holds the stored value.
+            ListPriceRsd = decimal.Round(service.PriceRsd, 2, MidpointRounding.AwayFromZero),
+        };
+        db.Washes.Add(wash);
+
+        audit.Add(nameof(Wash), wash.Id, "wash.started", oldValue: null, newValue: new
+        {
+            wash.ReservationId,
+            wash.BayId,
+            wash.ServiceId,
+            wash.PlateNumber,
+            wash.StartedByWorkerId,
+            wash.StartedAt,
+            wash.ListPriceRsd,
+        });
+        if (reservation is not null) SetReservationStatus(reservation, ReservationStatus.InProgress);
+
+        try
+        {
+            await db.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+        } violation)
+        {
+            // The id belongs to another tenant (not visible above), or the reservation
+            // already has a wash although its status was reset. Nothing is written.
+            return Conflict(new
+            {
+                error = violation.ConstraintName == "PK_Washes" ? IdTakenError : ReservationTakenError,
+            });
+        }
+
+        await transaction.CommitAsync();
+
+        return StatusCode(StatusCodes.Status201Created, await GetResponseAsync(wash.Id));
+    }
+
+    [HttpPost("{id:guid}/complete")]
+    public async Task<IActionResult> Complete(Guid id, [FromBody] CompleteWashRequest req)
+    {
+        if (tenantContext.TenantId is not { } tenantId) return Unauthorized();
+        var (worker, denied) = await GetActiveWorkerAsync(tenantId);
+        if (worker is null) return denied!;
+
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+
+        var wash = await db.Washes
+            .FromSqlInterpolated(
+                $"""SELECT * FROM "Washes" WHERE "Id" = {id} AND "TenantId" = {tenantId} FOR UPDATE""")
+            .FirstOrDefaultAsync();
+        if (wash is null) return NotFound(new { error = WashNotFoundError });
+        if (wash.VoidedAt is not null) return Conflict(new { error = VoidedError });
+
+        if (req.PaymentMethod is not { } paymentMethod || !Enum.IsDefined(paymentMethod))
+            return BadRequest(new { error = PaymentMethodError });
+        if (req.PriceRsd is not { } price || price < 0 || price > MaxPriceRsd || decimal.Round(price, 2) != price)
+            return BadRequest(new { error = PriceError });
+
+        // A reason is kept only for a price below the list price.
+        string? reason = null;
+        if (price < wash.ListPriceRsd)
+        {
+            reason = req.PriceReason?.Trim();
+            if (string.IsNullOrEmpty(reason)) return BadRequest(new { error = PriceReasonRequiredError });
+            if (reason.Length > Wash.ReasonMaxLength) return BadRequest(new { error = PriceReasonTooLongError });
+        }
+
+        if (wash.CompletedAt is not null)
+        {
+            var same = wash.PaymentMethod == paymentMethod && wash.PriceRsd == price && wash.PriceReason == reason;
+            return same ? Ok(await GetResponseAsync(id)) : Conflict(new { error = AlreadyCompletedError });
+        }
+
+        wash.CompletedAt = UtcNow();
+        wash.CompletedByWorkerId = worker.Id;
+        wash.PriceRsd = price;
+        wash.PriceReason = reason;
+        wash.PaymentMethod = paymentMethod;
+
+        audit.Add(
+            nameof(Wash),
+            wash.Id,
+            "wash.completed",
+            oldValue: new { Status = WashStatus.InProgress },
+            newValue: new
+            {
+                Status = WashStatus.Completed,
+                wash.CompletedAt,
+                wash.CompletedByWorkerId,
+                wash.PriceRsd,
+                wash.PriceReason,
+                wash.PaymentMethod,
+            },
+            reason);
+
+        if (wash.ReservationId is { } reservationId
+            && await LockReservationAsync(reservationId, tenantId) is { } reservation
+            && reservation.Status != ReservationStatus.Completed)
+        {
+            SetReservationStatus(reservation, ReservationStatus.Completed);
+        }
+
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        return Ok(await GetResponseAsync(id));
+    }
+
+    // Washes started or completed on a Belgrade day. Today also lists every wash still
+    // in progress from earlier days, so none is forgotten.
+    [HttpGet]
+    public async Task<IActionResult> GetByDate([FromQuery] string? date)
+    {
+        if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
+            || day == DateOnly.MinValue || day == DateOnly.MaxValue)
+            return BadRequest(new { error = DateError });
+
+        var dayStart = ToUtcDayStart(day);
+        var nextDayStart = ToUtcDayStart(day.AddDays(1));
+        var isToday = day == DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(UtcNow(), BelgradeTimeZone));
+
+        var washes = await db.Washes
+            .Where(w =>
+                (w.StartedAt >= dayStart && w.StartedAt < nextDayStart)
+                || (w.CompletedAt >= dayStart && w.CompletedAt < nextDayStart)
+                || (isToday && w.CompletedAt == null && w.VoidedAt == null && w.StartedAt < dayStart))
+            .OrderBy(w => w.StartedAt)
+            .ThenBy(w => w.Id)
+            .Select(ToResponse)
+            .ToListAsync();
+
+        return Ok(washes);
+    }
+
+    private async Task<(Worker? Worker, IActionResult? Denied)> GetActiveWorkerAsync(Guid tenantId)
+    {
+        if (workerContext.WorkerId is not { } workerId)
+            return (null, Forbidden(PinRequiredError));
+
+        var worker = await db.Workers
+            .FirstOrDefaultAsync(w => w.Id == workerId && w.TenantId == tenantId && w.IsActive);
+
+        return worker is null ? (null, Forbidden(WorkerInactiveError)) : (worker, null);
+    }
+
+    private ObjectResult Forbidden(string error) =>
+        StatusCode(StatusCodes.Status403Forbidden, new { error });
+
+    private Task<Reservation?> LockReservationAsync(Guid reservationId, Guid tenantId) =>
+        db.Reservations
+            .FromSqlInterpolated(
+                $"""SELECT * FROM "Reservations" WHERE "Id" = {reservationId} AND "TenantId" = {tenantId} FOR UPDATE""")
+            .FirstOrDefaultAsync();
+
+    private void SetReservationStatus(Reservation reservation, ReservationStatus status)
+    {
+        audit.Add(
+            nameof(Reservation),
+            reservation.Id,
+            "reservation.status",
+            oldValue: new { reservation.Status },
+            newValue: new { Status = status });
+        reservation.Status = status;
+    }
+
+    private Task<WashResponse> GetResponseAsync(Guid id) =>
+        db.Washes.Where(w => w.Id == id).Select(ToResponse).SingleAsync();
+
+    // Postgres keeps microseconds; anything finer would make the audit row differ
+    // from the stored wash.
+    private DateTime UtcNow()
+    {
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        return now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
+    }
+
+    private static DateTime ToUtcDayStart(DateOnly day) =>
+        TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified), BelgradeTimeZone);
+}
