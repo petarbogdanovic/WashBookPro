@@ -308,16 +308,24 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
 | 6 | Izolacija i uloge za sve staff endpointe, stare i nove; kupčev token dobija 403. | `tester` | `~TenantIsolation` i `~Roles` | |
 | 7 | Stranica „Radnici“ za vlasnika: dodavanje, PIN, isključivanje. | `frontend-dev` | `playwright test workers` | ✅ |
 | 8 | Terminal, prikaz dana: teme, strelice, kalendar, „Danas“, najmanje 56 px. | `frontend-dev` | `playwright test terminal-day` na 1280×800 i 800×1280, pa `design-reviewer` | ✅ |
-| 9 | Terminal, početak pranja: pločice, krugovi radnika, PIN, odjava posle 2 min. | `frontend-dev` | `playwright test wash-start`: dva radnika zaredom, svako pranje na pravo ime | |
-| 10 | Terminal, kraj: naplata, ispravka cene, storno, rad bez interneta. | `frontend-dev` | `playwright test wash-finish`, sa prekidom mreže i bez duplikata | |
+| 9 | Terminal, početak pranja: pločice, krugovi radnika, PIN, odjava posle 2 min. | `frontend-dev` | `playwright test wash-start`: dva radnika zaredom, svako pranje na pravo ime | ✅ |
+| 10 | Terminal, kraj: naplata, ispravka cene, „nije došao“, rad bez interneta (storno nije na terminalu, vidi odluke). | `frontend-dev` | `playwright test wash-finish`, sa prekidom mreže i bez duplikata | |
 | 11 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | |
+
+**Petrove odluke tokom sprinta (2026-12-22):**
+
+- PIN se traži za svako novo pranje, i kad isti radnik unosi dva zaredom.
+- Pranje stornira samo vlasnik. Radnik može da otkaže rezervaciju dok pranje nije počelo.
+- Cenu i način plaćanja radnik ispravlja samo za pranje završeno istog dana; starije samo vlasnik.
+- Ekran na kome vlasnik stornira pranje ide u A3, uz pregled dana.
 
 **Status po gate-ovima:**
 
 - **Gate 0 ✅ (2026-12-22):** `origin/main` je spojen u t2 bez konflikata i otvoren je PR #1
   (`78010d0`). CI je zelen, 88/88 testova. Guard propušta push samo na `sprint/<id>`, a
   odbija force, `main`, spajanje PR-ova i neodobrene pakete (26/26 slučajeva).
-  - Čeka Petra: spajanje PR #1 i potvrda da probna greška stiže u Sentry.
+  - PR #1 je spojen u `main` (`f2d9b92`), CI na `main` zelen. Čeka Petra: potvrda da probna
+    greška stiže u Sentry.
 - **Gate 1 ✅ (2026-12-22):** terminal sam osvežava prijavu, istovremeni pozivi dele jedno
   osvežavanje, a prekid mreže više ne odjavljuje. Kolačić traje 7 dana i produžava se.
   Uveden je Playwright (`web/e2e/`, jedna prijava po ulozi po pokretanju).
@@ -371,6 +379,19 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
     posebno proverena u pregledaču sa pravim API-jem.
   - Reviewer: jedan važan nalaz (zakasneli odgovor je zatvarao otvoren dijalog) i tri sitna;
     `design-reviewer`: četiri sitna. Ispravljeno, zatim oba `ODOBRENO`.
+- **Gate 9 ✅ (2026-12-22):** početak pranja na terminalu: tablica, usluga, boks, krug radnika i PIN
+  za svako pranje. Token i PIN su samo u memoriji, a posle 2 min mirovanja radnik se odjavljuje.
+  Prikaz dana sada pokazuje pranja. „Walk-in“ je zamenjen sa „Novo pranje“ i „Zakaži“
+  (telefonska rezervacija, email nije obavezan).
+  - Hook: `PASS` (`tsc`). Playwright `wash-start`, `terminal-day`, `session` i `workers`: 80/80. Test sa
+    dva radnika ide na pravi API. Tablica rezervacije i rezervacija bez emaila su simulirane dok
+    se Gate 5 ne pokrene u kontejneru.
+  - Dodiri: 7 za pranje bez rezervacije (plus kucanje tablice), 6 iz rezervacije. Vreme na pravom
+    tabletu nije mereno.
+  - Reviewer: jedan važan nalaz (ponovljeno slanje drugog radnika izgledalo je kao njegov uspeh) i
+    tri sitna; `design-reviewer`: jedna važna primedba (dugmad nove rezervacije van ekrana) i dve
+    sitne. Ispravljeno, zatim oba `ODOBRENO`.
+  - Za Gate 10: nezavršen unos mora da preživi osvežavanje stranice, sa istim ID-jem pranja.
 
 ## Predlozi zadataka za naredne sprintove
 

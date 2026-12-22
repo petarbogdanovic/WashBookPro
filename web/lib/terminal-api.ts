@@ -16,6 +16,50 @@ export interface TerminalReservation {
   bay: { id: string; name: string };
   service: { id: string; name: string; durationMinutes: number; priceRsd: number };
   customer: { id: string; name: string; phone: string };
+  plateNumber?: string | null;
+}
+
+// 0=InProgress, 1=Completed, 2=Voided
+export type WashStatus = 0 | 1 | 2;
+// 0=Cash, 1=Card
+export type PaymentMethod = 0 | 1;
+
+export interface TerminalWorker {
+  id: string;
+  name: string;
+}
+
+export interface Wash {
+  id: string;
+  reservationId: string | null;
+  plateNumber: string;
+  status: WashStatus;
+  startedAt: string;
+  completedAt: string | null;
+  listPriceRsd: number;
+  priceRsd: number | null;
+  priceReason: string | null;
+  paymentMethod: PaymentMethod | null;
+  voidedAt: string | null;
+  voidReason: string | null;
+  bay: { id: string; name: string };
+  service: { id: string; name: string };
+  startedBy: TerminalWorker;
+  completedBy: TerminalWorker | null;
+}
+
+export interface TerminalSession {
+  token: string;
+  expiresAt: string;
+  worker: TerminalWorker;
+}
+
+export interface StartWashPayload {
+  id: string;
+  reservationId: string | null;
+  bayId: string;
+  serviceId: string;
+  plateNumber: string;
 }
 
 export interface BayOption {
@@ -35,7 +79,7 @@ export interface WalkInPayload {
   serviceId: string;
   customerName: string;
   customerPhone: string;
-  customerEmail: string;
+  customerEmail?: string;
   startsAt: string;
   notes?: string;
 }
@@ -44,16 +88,6 @@ export async function getReservations(
   date: string
 ): Promise<TerminalReservation[]> {
   return apiFetch<TerminalReservation[]>(`/reservations?date=${date}`);
-}
-
-export async function updateReservationStatus(
-  id: string,
-  status: ReservationStatus
-): Promise<void> {
-  return apiFetch<void>(`/reservations/${id}/status`, {
-    method: "PATCH",
-    body: { status },
-  });
 }
 
 export async function cancelReservation(id: string): Promise<void> {
@@ -74,5 +108,35 @@ export async function createWalkIn(
   return apiFetch(`/reservations/walk-in`, {
     method: "POST",
     body: payload,
+  });
+}
+
+// A request on a tablet with a weak signal must not hang the entry.
+const TIMEOUT_MS = 10_000;
+
+export async function getWashes(date: string): Promise<Wash[]> {
+  return apiFetch<Wash[]>(`/washes?date=${date}`);
+}
+
+export async function getWorkers(): Promise<TerminalWorker[]> {
+  return apiFetch<TerminalWorker[]>(`/terminal/workers`);
+}
+
+export async function createTerminalSession(workerId: string, pin: string): Promise<TerminalSession> {
+  return apiFetch<TerminalSession>(`/terminal/session`, {
+    method: "POST",
+    body: { workerId, pin },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+}
+
+// An explicit token keeps apiFetch from refreshing and repeating: a 401 here
+// means "ask for the PIN again", never "send it with the account token".
+export async function startWash(payload: StartWashPayload, terminalToken: string): Promise<Wash> {
+  return apiFetch<Wash>(`/washes`, {
+    method: "POST",
+    body: payload,
+    token: terminalToken,
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
 }

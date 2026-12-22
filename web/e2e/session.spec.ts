@@ -10,6 +10,11 @@ const BAD_TOKEN = "invalid-access-token";
 const CORS = { "access-control-allow-origin": "http://localhost:3000" };
 const DAY = 24 * 60 * 60;
 
+// For the tests that fake the reservation list: the washes load with it, and a
+// real request with a broken token would refresh on its own.
+const fakeWashes = (page: Page) =>
+  page.route("**/washes?date=*", (route) => route.fulfill({ json: [], headers: CORS }));
+
 async function setBadAccessToken(page: Page) {
   await page.evaluate((t) => localStorage.setItem("washbook_access_token", t), BAD_TOKEN);
 }
@@ -74,9 +79,11 @@ for (const locks of [true, false]) {
     await page.route("**/reservations?date=*", (route) =>
       route.fulfill({ json: reservations, headers: CORS }),
     );
+    await fakeWashes(page);
     let rejected = 0;
     let accepted = 0;
-    await page.route("**/reservations/*/status", (route) => {
+    await page.route("**/reservations/*", (route) => {
+      if (route.request().method() === "OPTIONS") return route.fallback();
       const bad = route.request().headers()["authorization"] === `Bearer ${BAD_TOKEN}`;
       if (bad) rejected++;
       else accepted++;
@@ -90,12 +97,15 @@ for (const locks of [true, false]) {
 
     await page.goto(TERMINAL);
     expect(await page.evaluate(() => !!navigator.locks)).toBe(locks);
-    const start = page.getByRole("button", { name: /Počni/ });
-    await expect(start).toHaveCount(3);
+    const cancel = page.getByRole("button", { name: /Otkaži/ });
+    await expect(cancel).toHaveCount(3);
     await setBadAccessToken(page);
     const refreshes = countRefreshes(context);
 
-    for (const button of await start.elementHandles()) await button.click();
+    for (const button of await cancel.elementHandles()) {
+      await button.click();
+      await page.getByRole("button", { name: "Da, otkaži" }).click();
+    }
 
     await expect.poll(() => accepted).toBe(3);
     expect(rejected).toBe(3);
@@ -134,6 +144,7 @@ for (const locks of [true, false]) {
       }
     });
     // The retry still carries the bad access token, so the day is faked.
+    await fakeWashes(page);
     let listCalls = 0;
     await page.route("**/reservations?date=*", (route) =>
       route.fulfill(++listCalls === 1 ? { status: 401, headers: CORS } : { json: [], headers: CORS }),
@@ -162,6 +173,7 @@ test("late refresh response does not overwrite another sign-in", async ({ page }
     });
     await route.fulfill(lateSuccess);
   });
+  await fakeWashes(page);
   let listCalls = 0;
   await page.route("**/reservations?date=*", (route) =>
     route.fulfill(++listCalls === 1 ? { status: 401, headers: CORS } : { json: [], headers: CORS }),

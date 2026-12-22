@@ -15,6 +15,11 @@ const TODAY = "2026-12-22";
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
+// The day also loads its washes; these tests are about reservations only.
+test.beforeEach(async ({ page }) => {
+  await page.route("**/washes?date=*", (route) => route.fulfill({ json: [], headers: CORS }));
+});
+
 function reservation(id: string, status: number, name: string, date = TODAY, hour = 9) {
   const time = `${String(hour).padStart(2, "0")}`;
   return {
@@ -57,7 +62,7 @@ const next = (page: Page) => page.getByRole("button", { name: "Sledeći dan" });
 const previous = (page: Page) => page.getByRole("button", { name: "Prethodni dan" });
 const todayButton = (page: Page) => page.getByRole("button", { name: "Danas", exact: true });
 const column = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
-const actions = (page: Page) => page.getByRole("button", { name: /Počni|Završi|Otkaži|Walk-in|Potvrdi/ });
+const actions = (page: Page) => page.getByRole("button", { name: /Počni|Završi|Otkaži|Walk-in|Potvrdi|Novo pranje|Zakaži/ });
 
 test("columns group the statuses", async ({ page }) => {
   await mockDays(page);
@@ -73,7 +78,7 @@ test("columns group the statuses", async ({ page }) => {
   await expect(page.getByRole("button", { name: /Potvrdi|nije došao/i })).toHaveCount(0);
 });
 
-test("start, finish and confirmed cancel use the existing endpoints", async ({ page }) => {
+test("only a confirmed cancel calls the API, and nothing finishes a wash", async ({ page }) => {
   await mockDays(page);
   const calls: string[] = [];
   await page.route(/\/reservations\/r\d(\/status)?$/, (route) => {
@@ -85,8 +90,8 @@ test("start, finish and confirmed cancel use the existing endpoints", async ({ p
   await open(page);
 
   const scheduled = column(page, "Zakazano");
-  await scheduled.getByRole("button", { name: /Počni/ }).first().click();
-  await column(page, "U toku").getByRole("button", { name: /Završi/ }).click();
+  await expect(column(page, "U toku").getByRole("article")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /Završi/ })).toHaveCount(0);
 
   await scheduled.getByRole("button", { name: /Otkaži/ }).first().click();
   await page.getByRole("button", { name: "Ne, zadrži" }).click();
@@ -94,11 +99,7 @@ test("start, finish and confirmed cancel use the existing endpoints", async ({ p
   await scheduled.getByRole("button", { name: /Otkaži/ }).first().click();
   await page.getByRole("button", { name: "Da, otkaži" }).click();
 
-  await expect.poll(() => calls).toEqual([
-    'PATCH /reservations/r1/status {"status":2}',
-    'PATCH /reservations/r3/status {"status":3}',
-    "DELETE /reservations/r1 ",
-  ]);
+  await expect.poll(() => calls).toEqual(["DELETE /reservations/r1 "]);
 });
 
 test("a failed cancel is reported after switching days, until closed", async ({ page }) => {
@@ -139,17 +140,20 @@ test("a failed cancel is reported after switching days, until closed", async ({ 
 test("the next action clears an old action error", async ({ page }) => {
   await mockDays(page);
   let status = 500;
-  await page.route(/\/reservations\/r\d\/status$/, (route) =>
+  await page.route(/\/reservations\/r\d$/, (route) =>
     route.request().method() === "OPTIONS" ? route.fallback() : route.fulfill({ status, headers: CORS }),
   );
   await open(page);
-  const start = column(page, "Zakazano").getByRole("button", { name: /Počni/ }).first();
-  const message = page.getByText(/Greška pri promeni statusa: Marko Marković/);
+  const cancel = async () => {
+    await column(page, "Zakazano").getByRole("button", { name: /Otkaži/ }).first().click();
+    await page.getByRole("button", { name: "Da, otkaži" }).click();
+  };
+  const message = page.getByText(/Greška pri otkazivanju: Marko Marković/);
 
-  await start.click();
+  await cancel();
   await expect(message).toBeVisible();
   status = 204;
-  await start.click();
+  await cancel();
   await expect(message).toBeHidden();
 });
 
@@ -296,7 +300,8 @@ test("a future day allows only cancelling", async ({ page }) => {
 
   await expect(dateButton(page)).toHaveText(/^sreda/);
   await expect(page.getByRole("button", { name: /Otkaži/ })).toHaveCount(2);
-  await expect(page.getByRole("button", { name: /Počni|Završi|Walk-in/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Počni|Završi|Walk-in|Novo pranje/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Zakaži" })).toBeVisible();
   await expect(page.getByText("Prošli dan, samo pregled")).toBeHidden();
 });
 
@@ -487,7 +492,7 @@ test("design review screenshots", async ({ page }) => {
         await page.screenshot({
           path: `${SCREENS}/${name}-${theme}-${size.width}x${size.height}.png`,
           // A dialog covers the viewport only, not the page below the fold.
-          fullPage: !["calendar", "walk-in", "cancel"].includes(name),
+          fullPage: !["calendar", "phone-reservation", "cancel"].includes(name),
         });
       };
       const load = async (nextState: typeof state) => {
@@ -506,9 +511,9 @@ test("design review screenshots", async ({ page }) => {
       await shot("calendar");
       await page.keyboard.press("Escape");
 
-      await page.getByRole("button", { name: "+ Walk-in" }).click();
-      await expect(page.getByRole("heading", { name: "Walk-in rezervacija" })).toBeVisible();
-      await shot("walk-in");
+      await page.getByRole("button", { name: "Zakaži" }).click();
+      await expect(page.getByRole("heading", { name: "Nova rezervacija" })).toBeVisible();
+      await shot("phone-reservation");
       await page.getByRole("button", { name: "Zatvori" }).click();
 
       await page.getByRole("button", { name: /Otkaži/ }).first().click();

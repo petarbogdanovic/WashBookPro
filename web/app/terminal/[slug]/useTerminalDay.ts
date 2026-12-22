@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { getReservations, type TerminalReservation } from "@/lib/terminal-api";
+import { getReservations, getWashes, type TerminalReservation, type Wash } from "@/lib/terminal-api";
 import { getAccessToken, getRefreshToken, logout } from "@/lib/auth";
 import { belgradeDateString, belgradeNoon, shiftBelgradeDate } from "@/lib/date-format";
 
@@ -30,7 +30,7 @@ export function useTerminalDay() {
   if (selected !== null && selected === today) setSelected(null);
   const date = selected ?? today;
 
-  const [data, setData] = useState<{ date: string; items: TerminalReservation[] } | null>(null);
+  const [data, setData] = useState<{ date: string; items: TerminalReservation[]; washes: Wash[] } | null>(null);
   const [failedDate, setFailedDate] = useState<string | null>(null);
 
   const shownDate = useRef(date);
@@ -49,10 +49,11 @@ export function useTerminalDay() {
     // Late answers for another day, or older than what is shown, are dropped.
     const stale = () => date !== shownDate.current || request < applied.current;
     try {
-      const items = await getReservations(date);
+      // Both or nothing: a day with one list missing would look emptier than it is.
+      const [items, washes] = await Promise.all([getReservations(date), getWashes(date)]);
       if (stale()) return;
       applied.current = request;
-      setData({ date, items });
+      setData({ date, items, washes });
       setFailedDate(null);
     } catch {
       if (stale()) return;
@@ -80,6 +81,7 @@ export function useTerminalDay() {
     today,
     date,
     items: data !== null && data.date === date ? data.items : null,
+    washes: data !== null && data.date === date ? data.washes : null,
     failed: failedDate !== null && failedDate === date,
     reload,
     retry() {

@@ -6,6 +6,8 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    // The parsed error body, for answers that carry more than a message.
+    public data?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "ApiError";
@@ -16,13 +18,26 @@ type RequestOptions = {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   token?: string;
+  signal?: AbortSignal;
 };
+
+// Stops waiting when the signal fires; the promise itself keeps running. A
+// refresh must not be aborted: the rotated token in its answer would be lost.
+function unlessAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
 
 export async function apiFetch<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<T> {
-  const { method = "GET", body, token } = options;
+  const { method = "GET", body, token, signal } = options;
 
   const send = (authToken: string | null) =>
     fetch(`${API_URL}${path}`, {
@@ -32,6 +47,7 @@ export async function apiFetch<T>(
         ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
+      signal,
     });
 
   const sentToken = token ?? (typeof window !== "undefined" ? getAccessToken() : null);
@@ -41,7 +57,7 @@ export async function apiFetch<T>(
   if (response.status === 401 && !token && path !== "/auth/login") {
     // A request that finishes late may find the token already renewed.
     const current = getAccessToken();
-    const result = current && current !== sentToken ? "refreshed" : await tryRefresh();
+    const result = current && current !== sentToken ? "refreshed" : await unlessAborted(tryRefresh(), signal);
 
     if (result === "unavailable") {
       throw new ApiError(0, "Nije moguće povezati se sa serverom.");
@@ -56,11 +72,12 @@ export async function apiFetch<T>(
 
   if (!response.ok) {
     let message = response.statusText;
+    let data: Record<string, string> | undefined;
     try {
-      const data = await response.json();
-      message = data.error ?? data.message ?? data.title ?? message;
+      data = await response.json();
+      message = data?.error ?? data?.message ?? data?.title ?? message;
     } catch {}
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, message, data);
   }
 
   if (response.status === 204) {

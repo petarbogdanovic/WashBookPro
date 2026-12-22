@@ -1,6 +1,6 @@
 "use client";
 
-import { type TerminalReservation, type ReservationStatus } from "@/lib/terminal-api";
+import { type TerminalReservation } from "@/lib/terminal-api";
 import { formatTimeSr } from "@/lib/date-format";
 
 // Past days are read-only, future days allow only cancelling (by phone).
@@ -10,17 +10,16 @@ interface Props {
   reservation: TerminalReservation;
   mode: DayMode;
   loading: boolean;
-  onStatusChange: (id: string, status: ReservationStatus) => void;
+  onStart: (reservation: TerminalReservation) => void;
   onCancel: (reservation: TerminalReservation) => void;
 }
 
-export default function ReservationCard({ reservation: r, mode, loading, onStatusChange, onCancel }: Props) {
+export default function ReservationCard({ reservation: r, mode, loading, onStart, onCancel }: Props) {
   const dropped = r.status === 4 || r.status === 5;
   // Pending (0) is legacy data and behaves like Confirmed.
   const scheduled = r.status === 0 || r.status === 1;
   const canStart = scheduled && mode === "today";
   const canCancel = scheduled && mode !== "past";
-  const canFinish = r.status === 2 && mode === "today";
 
   return (
     <article
@@ -47,16 +46,11 @@ export default function ReservationCard({ reservation: r, mode, loading, onStatu
       <p className="text-[var(--wb-muted)]">{r.customer.phone}</p>
       {r.notes && <p className="italic text-[var(--wb-muted)] break-words">&quot;{r.notes}&quot;</p>}
 
-      {(canStart || canCancel || canFinish) && (
+      {(canStart || canCancel) && (
         <div className="mt-4 flex flex-wrap gap-3">
           {canStart && (
-            <ActionButton onClick={() => onStatusChange(r.id, 2)} loading={loading}>
+            <ActionButton onClick={() => onStart(r)} loading={loading}>
               ▶ Počni
-            </ActionButton>
-          )}
-          {canFinish && (
-            <ActionButton onClick={() => onStatusChange(r.id, 3)} loading={loading}>
-              ✓ Završi
             </ActionButton>
           )}
           {canCancel && (
