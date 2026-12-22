@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using WashBookPro.Api.Modules.Auth.Entities;
 using WashBookPro.Api.Modules.Customers.Entities;
 using WashBookPro.Api.Modules.Tenants.Entities;
+using WashBookPro.Api.Modules.Workers.Entities;
 
 namespace WashBookPro.Api.Common.Persistence;
 
@@ -23,6 +24,7 @@ public class AppDbContext : DbContext
     public DbSet<Service> Services => Set<Service>();
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Reservation> Reservations => Set<Reservation>();
+    public DbSet<Worker> Workers => Set<Worker>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -81,6 +83,15 @@ public class AppDbContext : DbContext
         {
             b.HasIndex(r => new { r.BayId, r.StartsAt });
             b.Property(r => r.PlateNumber).HasMaxLength(16);
+        });
+
+        modelBuilder.Entity<Worker>(b =>
+        {
+            b.HasKey(w => w.Id);
+            b.Property(w => w.Name).IsRequired().HasMaxLength(Worker.NameMaxLength);
+            b.Property(w => w.PinHash).IsRequired();
+            b.HasIndex(w => w.TenantId);
+            b.HasOne<Tenant>().WithMany().HasForeignKey(w => w.TenantId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 

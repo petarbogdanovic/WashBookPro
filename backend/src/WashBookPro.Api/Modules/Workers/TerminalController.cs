@@ -1,0 +1,107 @@
+using System.Data;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using WashBookPro.Api.Common.Persistence;
+using WashBookPro.Api.Modules.Auth.Services;
+using WashBookPro.Api.Modules.Workers.Dtos;
+
+namespace WashBookPro.Api.Modules.Workers;
+
+// The shared tablet (ADR-032): signed in with a staff account, each person picks
+// their circle and types a PIN.
+[ApiController]
+[Route("terminal")]
+[Authorize(Roles = "Worker,Owner")]
+public class TerminalController(
+    AppDbContext db,
+    ITenantContext tenantContext,
+    IAuthService authService,
+    TimeProvider timeProvider) : ControllerBase
+{
+    private const string WrongPinError = "Pogrešan PIN.";
+    private const string LockedError = "Previše pogrešnih pokušaja. Sačekajte pa pokušajte ponovo.";
+    private const string WorkerNotFoundError = "Radnik nije pronađen.";
+
+    [HttpGet("workers")]
+    public async Task<IActionResult> GetWorkers()
+    {
+        var workers = await db.Workers
+            .Where(w => w.IsActive)
+            .OrderBy(w => w.Name)
+            .Select(w => new TerminalWorkerResponse(w.Id, w.Name))
+            .ToListAsync();
+
+        return Ok(workers);
+    }
+
+    // Wrong PIN is 403, not 401: the web client answers 401 by refreshing the token
+    // and repeating the request, which would count one mistake twice.
+    [HttpPost("session")]
+    public async Task<IActionResult> CreateSession([FromBody] TerminalSessionRequest req)
+    {
+        if (tenantContext.TenantId is not { } tenantId
+            || !Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            return Unauthorized();
+
+        // A malformed PIN cannot be right, so it is not counted as an attempt.
+        if (!WorkerPin.IsValid(req.Pin)) return BadRequest(new { error = WorkerPin.FormatError });
+
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+
+        // FOR UPDATE on the worker row serializes attempts: without it parallel
+        // guesses read the same counter and are counted once. Nothing has loaded
+        // this worker before, so EF materializes the row as it is after the lock.
+        var worker = await db.Workers
+            .FromSqlInterpolated(
+                $"""SELECT * FROM "Workers" WHERE "Id" = {req.WorkerId} AND "TenantId" = {tenantId} FOR UPDATE""")
+            .FirstOrDefaultAsync();
+        if (worker is not { IsActive: true }) return NotFound(new { error = WorkerNotFoundError });
+
+        var now = timeProvider.GetUtcNow();
+        if (worker.IsLockedAt(now)) return Locked(worker.LockedUntil!.Value - now);
+
+        if (worker.LockedUntil is not null)
+        {
+            // The lock has expired: counting starts again.
+            worker.LockedUntil = null;
+            worker.FailedPinAttempts = 0;
+        }
+
+        var correct = WorkerPin.Verify(req.Pin!, worker.PinHash);
+        if (correct)
+        {
+            worker.FailedPinAttempts = 0;
+        }
+        else if (++worker.FailedPinAttempts >= WorkerPin.MaxFailedAttempts)
+        {
+            worker.LockedUntil = now + WorkerPin.LockDuration;
+        }
+
+        // Before any response: a failed attempt has to stay counted.
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        if (!correct)
+        {
+            return worker.LockedUntil is not null
+                ? Locked(WorkerPin.LockDuration)
+                : StatusCode(StatusCodes.Status403Forbidden, new
+                {
+                    error = WrongPinError,
+                    attemptsLeft = WorkerPin.MaxFailedAttempts - worker.FailedPinAttempts,
+                });
+        }
+
+        var (token, expiresAt) = authService.CreateTerminalToken(userId, tenantId, worker.Id);
+        return Ok(new TerminalSessionResponse(token, expiresAt, new TerminalWorkerResponse(worker.Id, worker.Name)));
+    }
+
+    private ObjectResult Locked(TimeSpan remaining) =>
+        StatusCode(StatusCodes.Status429TooManyRequests, new
+        {
+            error = LockedError,
+            retryAfterSeconds = (int)Math.Ceiling(remaining.TotalSeconds),
+        });
+}

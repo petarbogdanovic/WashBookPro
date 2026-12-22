@@ -6,6 +6,7 @@ using Microsoft.IdentityModel.Tokens;
 using WashBookPro.Api.Common.Persistence;
 using WashBookPro.Api.Modules.Auth.Dtos;
 using WashBookPro.Api.Modules.Auth.Entities;
+using WashBookPro.Api.Modules.Workers;
 
 namespace WashBookPro.Api.Modules.Auth.Services;
 
@@ -55,19 +56,29 @@ public class AuthService(AppDbContext db, IConfiguration config) : IAuthService
         return new AuthResponse(accessToken, refreshToken, expiresAt, string.Empty);
     }
 
-    private (string token, DateTimeOffset expiresAt) GenerateAccessToken(User user)
+    // Shared tablet (ADR-032): the role is always Worker, even when an owner is
+    // signed in on the tablet, and there is no refresh token.
+    public (string token, DateTimeOffset expiresAt) CreateTerminalToken(Guid userId, Guid tenantId, Guid workerId) =>
+        WriteAccessToken(userId, tenantId, "Worker", new Claim(HttpContextWorkerContext.ClaimType, workerId.ToString()));
+
+    private (string token, DateTimeOffset expiresAt) GenerateAccessToken(User user) =>
+        WriteAccessToken(user.Id, user.TenantId, user.Role);
+
+    private (string token, DateTimeOffset expiresAt) WriteAccessToken(
+        Guid userId, Guid tenantId, string role, params Claim[] extraClaims)
     {
         var secret = config["Jwt:Secret"] ?? throw new InvalidOperationException("Jwt:Secret not configured.");
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
         var expiresAt = DateTimeOffset.UtcNow.AddMinutes(15);
 
-        var claims = new[]
-        {
-            new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
-            new Claim("tenant_id", user.TenantId.ToString()),
-            new Claim(ClaimTypes.Role, user.Role),
-        };
+        Claim[] claims =
+        [
+            new(JwtRegisteredClaimNames.Sub, userId.ToString()),
+            new("tenant_id", tenantId.ToString()),
+            new(ClaimTypes.Role, role),
+            .. extraClaims,
+        ];
 
         var token = new JwtSecurityToken(
             issuer: config["Jwt:Issuer"],

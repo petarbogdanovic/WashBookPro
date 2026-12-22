@@ -302,7 +302,7 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
 | 0 | Priprema: spajanje `origin/main`, dozvole, guard, novi agenti, `CLAUDE.md`, plan, ADR-032, ideje. | orchestrator | CI na PR-u zelen (88 testova); provera guard-a 26/26 | ✅ |
 | 1 | Sesija na tabletu: osvežavanje tokena u svim pozivima terminala, istovremeni pozivi ne odjavljuju, prijava duža od 24 h. Uvodi se Playwright. | `frontend-dev` | `playwright test session` | ✅ |
 | 2 | Bez dvostrukih rezervacija: zaključavanje reda boksa u transakciji, online odmah `Confirmed`, `NoShow` oslobađa termin. | `backend-dev`, `tester` | `~Concurrency`: 10 istovremenih zahteva daje jedan 201 i devet 409 | ✅ |
-| 3 | `Worker` i PIN (API): upravljanje samo za vlasnika, `POST /terminal/session`. | `backend-dev`, `tester` | `~WorkerPin`: pogrešan PIN 403 (ne 401, jer web na 401 ponavlja zahtev i broji grešku dvaput), zaključavanje posle 5, tuđi radnik 404, PIN se ne vraća | |
+| 3 | `Worker` i PIN (API): upravljanje samo za vlasnika, `POST /terminal/session`. | `backend-dev`, `tester` | `~WorkerPin`: pogrešan PIN 403 (ne 401, jer web na 401 ponavlja zahtev i broji grešku dvaput), zaključavanje posle 5, tuđi radnik 404, PIN se ne vraća | ✅ |
 | 4 | `Wash` i `AuditLog` (API): početak i kraj pranja, ista transakcija, bez duplikata. | `backend-dev`, `tester` | `~Wash`, pa pravi HTTP na `localhost:8080` | |
 | 5 | Ispravke (API): izmena cene, storno, „nije došao“; `PATCH status` ne može da završi pranje; telefonska rezervacija bez obaveznog emaila. | `backend-dev`, `tester` | `~Audit`: svaka izmena ima staru i novu vrednost | |
 | 6 | Izolacija i uloge za sve staff endpointe, stare i nove; kupčev token dobija 403. | `tester` | `~TenantIsolation` i `~Roles` | |
@@ -336,6 +336,15 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
     Ispravljeno, zatim `ODOBRENO`.
   - Za Gate 5: `PATCH status` i dalje može da vrati otkazanu rezervaciju bez provere
     preklapanja.
+- **Gate 3 ✅ (2026-12-22):** nov modul `Modules/Workers`: entitet `Worker`, upravljanje za
+  vlasnika, `GET /terminal/workers` i `POST /terminal/session` (token od 15 min sa
+  `worker_id`, uloga uvek `Worker`). Peti pogrešan PIN zaključava radnika na 5 min (429).
+  Migracija `AddWorkers` samo dodaje tabelu. Dev radnici: Marko (1111) i Jovana (2222).
+  - Hook: `PASS`, 118/118 (94 + 24).
+  - Reviewer: dva sitna nalaza (promena PIN-a nije uvek otključavala radnika; jedan test je
+    mogao slučajno da padne). Ispravljeno i pokriveno testom, zatim `ODOBRENO`.
+  - Ograničenje: token radnika važi do 15 min i posle promene PIN-a. Isključenog radnika
+    proverava Gate 4 pri svakom upisu.
 
 ## Predlozi zadataka za naredne sprintove
 
