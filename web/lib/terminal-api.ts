@@ -46,6 +46,9 @@ export interface Wash {
   service: { id: string; name: string };
   startedBy: TerminalWorker;
   completedBy: TerminalWorker | null;
+  // The last correction of the charge; `by` is null when the owner made it.
+  // Absent from a backend that does not send it yet.
+  lastCorrection?: { at: string; by: TerminalWorker | null } | null;
 }
 
 export interface TerminalSession {

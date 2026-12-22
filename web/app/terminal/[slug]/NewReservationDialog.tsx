@@ -104,17 +104,17 @@ export default function NewReservationDialog({ slug, date, onClose, onSuccess }:
         {/* Body */}
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 space-y-4">
           <Field label="Ime i prezime *">
-            <input name="customerName" value={form.customerName} onChange={handleChange}
+            <input name="customerName" maxLength={201} value={form.customerName} onChange={handleChange}
               className="input-field" placeholder="Marko Marković" />
           </Field>
 
           <Field label="Telefon *">
-            <input name="customerPhone" value={form.customerPhone} onChange={handleChange}
+            <input name="customerPhone" maxLength={50} value={form.customerPhone} onChange={handleChange}
               className="input-field" placeholder="+381601234567" />
           </Field>
 
           <Field label="Email">
-            <input name="customerEmail" type="email" value={form.customerEmail} onChange={handleChange}
+            <input name="customerEmail" maxLength={256} type="email" value={form.customerEmail} onChange={handleChange}
               className="input-field" placeholder="marko@email.com" />
           </Field>
 
@@ -157,7 +157,7 @@ export default function NewReservationDialog({ slug, date, onClose, onSuccess }:
           </Field>
 
           <Field label="Napomena">
-            <textarea name="notes" value={form.notes} onChange={handleChange}
+            <textarea name="notes" maxLength={500} value={form.notes} onChange={handleChange}
               className="input-field resize-none" rows={2} placeholder="Opciono..." />
           </Field>
         </div>

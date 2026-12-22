@@ -26,15 +26,15 @@ Odluke od 2026-12-22:
 ## Trenutno stanje
 
 Postoji: javna stranica za zakazivanje `/book/[slug]`, terminal za radnika
-`/terminal/[slug]` (lista rezervacija, promena statusa, walk-in), dashboard
-vlasnika (rezervacije, kalendar, boksovi, usluge, statistika), customer auth i
+`/terminal/[slug]` (dan po kolonama, početak, naplata i ispravka pranja uz PIN, „Nije došao“,
+zakazivanje telefonom), dashboard vlasnika (rezervacije, kalendar, boksovi, usluge, radnici,
+statistika), customer auth i
 profil, landing stranica i HTML email potvrde (Resend).
 
 - **Dev tenant:** slug `dev-wash`, ID `80b059d6-c10f-47a6-8296-797009d5aa3d`
 - **Testovi:** `backend/tests/WashBookPro.Api.Tests` (xUnit v3 + Testcontainers,
-  ADR-027), 88 testova: availability 12, kreiranje i walk-in 21, email osoblja 15,
-  tenant bootstrap 6, rate limit 5, CORS 3, smoke 3, izolacija tenanta 23. CI ih pokreće na svaki
-  push na `main`. Frontend testovi ne postoje.
+  ADR-027), 487 testova (2026-12-22). CI ih pokreće na svaki PR ka `main` i push na `main`.
+  Web: Playwright, 126 testova u `web/e2e`, pokreću se lokalno.
 - **Logovi (dev):** Serilog → konzola + Seq (`http://localhost:5380`, bez lozinke,
   samo localhost). Svaki log nosi `RequestId`, a za prijavljene i `TenantId`/`UserId`.
 - **Rate limit:** `POST /reservations` 6 / 15 min po IP; login i registracija
@@ -310,7 +310,7 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
 | 8 | Terminal, prikaz dana: teme, strelice, kalendar, „Danas“, najmanje 56 px. | `frontend-dev` | `playwright test terminal-day` na 1280×800 i 800×1280, pa `design-reviewer` | ✅ |
 | 9 | Terminal, početak pranja: pločice, krugovi radnika, PIN, odjava posle 2 min. | `frontend-dev` | `playwright test wash-start`: dva radnika zaredom, svako pranje na pravo ime | ✅ |
 | 10 | Terminal, kraj: naplata, ispravka cene, „nije došao“, rad bez interneta (storno nije na terminalu, vidi odluke). | `frontend-dev` | `playwright test wash-finish`, sa prekidom mreže i bez duplikata | ✅ |
-| 11 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | |
+| 11 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | u toku: čeka Petrovu odluku o B1–B3, zatim PR i CI |
 
 **Petrove odluke tokom sprinta (2026-12-22):**
 
@@ -425,6 +425,21 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
   - Ograničenja: stranica ne može da se otvori dok web server nije dostupan (nema service worker-a).
     Podaci se čuvaju od unosa PIN-a, ne tokom kucanja. Dve ispravke istog pranja u razmaku do 30 s:
     važi poslednja, a obe su u audit logu.
+- **Gate 11, u toku (2026-12-22):** bezbednosni pregled celog sprinta: nema kritičnih nalaza ni
+  curenja između tenanta. Ispravljeno:
+  - zaključavanje radnika zbog pogrešnog PIN-a upisuje `worker.locked` u audit log;
+  - svako pranje vraća `lastCorrection`, a kartica prikazuje „Ispravka: ime, vreme“;
+  - `POST /auth/logout` gasi refresh token i na serveru; osvežavanje tokena se prekida posle 15 s;
+  - ograničene dužine teksta i telo do 16 KB na oba endpointa za rezervaciju;
+  - `POST /terminal/session`: 30 zahteva u minuti po nalogu;
+  - email adrese van naših logova u API-ju, klikovi (nazivi dugmadi sa tablicom) van Sentry-ja;
+  - tekstovi na terminalu bez muškog roda („Naplata: Jovana“).
+  - Hook: `PASS`, 487/487. Playwright, svi testovi sa novim backendom: 126/126. Pravi HTTP zahtevi: sve
+    prošlo (ispravka radnika i vlasnika, zaključavanje, limiti, odjava).
+  - Izmenjen postojeći test: `Walk_in_is_started_and_completed` u tačnom spisku polja očekuje i
+    `lastCorrection` (provera je stroža).
+  - `reviewer` i `design-reviewer`: `ODOBRENO`. `security-reviewer`: poslate ispravke zatvorene,
+    otvoreni su B1–B5 i S1 u „Otvoreni nalazi“.
 
 ## Predlozi zadataka za naredne sprintove
 
@@ -478,7 +493,24 @@ Referentni obrazac: booking flow (`web/app/book/[slug]/CategoryStep.tsx:61-63`, 
 - **S1, izgubljen odgovor na refresh** (A2 Gate 1, 2026-12-22): ako server zameni refresh
   token, a odgovor se izgubi zbog prekida mreže, tablet ostaje sa poništenim tokenom i sledeći
   pokušaj ga odjavi (`AuthService.cs:49-52`). Predlog: kratak period u kome važi i prethodni
-  token. Odluka najkasnije u A2 Gate 11, uz `security-reviewer`.
+  token.
+  Predlog posle pregleda (Gate 11): prethodni token važi još 5 minuta i samo jednom, zamena je
+  atomska, a odjava i prijava ga brišu i kad stigne prethodni token. Uraditi u A4, pre pilota: prekid
+  osvežavanja posle 15 s može da izazove isti problem. Traži dve nove kolone.
+- **B1 [važno], keš upisan kao „Kartica“** (A2 Gate 11): poređenje sa kasom to ne vidi. Predlog za A3:
+  vlasnik uz stanje kase unosi i dnevni zbir sa POS terminala. Čeka Petrovu odluku.
+- **B2 [važno], jeftinija usluga od rezervisane** (A2 Gate 11): razlog se ne traži, jer se cena
+  poredi sa izabranom uslugom. Predlog za A3: pregled dana ističe pranja čija se usluga ili tablica
+  razlikuje od rezervacije. Čeka Petrovu odluku.
+- **B3 [važno], pogađanje PIN-a danima** (A2 Gate 11): zaključavanje je uvek 5 minuta. Predlog za A4:
+  5 min, 15 min, 1 h; traži novu kolonu i izmenu ADR-032. Čeka Petrovu odluku.
+- **B4, lista čekanja** (A2 Gate 11): `web/app/api/waitlist/route.ts` email samo ispisuje u log i
+  nigde ga ne čuva. Pre produkcije: čuvati adrese ili ukloniti formu.
+- **B5, dan rezervacije se ne proverava u API-ju** (A2 Gate 11): direktnim pozivom radnik može da
+  otkaže prošlu rezervaciju ili veže današnje pranje za sutrašnju. Predlog za A3.
+- **Za A3, pregled dana:** prikazati sva otkazivanja posle početka termina, sve „Nije došao“ (sa
+  telefonom), nezavršena pranja i sve ispravke, jer kartica prikazuje samo poslednju.
+- **Za uputstvo:** vlasnik se ne prijavljuje na zajedničkom tabletu.
 - **S3, dupli kupac** (A2 Gate 2): dve istovremene prve rezervacije sa istim telefonom na
   različitim boksovima mogu da naprave dva kupca. Posle pilota.
 - **S4, cena usluge bez provere** (A2 Gate 4, 2026-12-22): `ServicesController` prima bilo koju

@@ -29,6 +29,7 @@ export function CustomerDetailsStep({ state, dispatch }: Props) {
                         type="text"
                         className={inputClass}
                         value={state.customerName ?? ""}
+                        maxLength={201}
                         onChange={(e) => setField("customerName", e.target.value)}
                     />
                 </div>
@@ -39,6 +40,7 @@ export function CustomerDetailsStep({ state, dispatch }: Props) {
                         type="tel"
                         className={inputClass}
                         value={state.customerPhone ?? ""}
+                        maxLength={50}
                         onChange={(e) => setField("customerPhone", e.target.value)}
                     />
                 </div>
@@ -49,6 +51,7 @@ export function CustomerDetailsStep({ state, dispatch }: Props) {
                         type="email"
                         className={inputClass}
                         value={state.customerEmail ?? ""}
+                        maxLength={256}
                         onChange={(e) => setField("customerEmail", e.target.value)}
                     />
                 </div>
@@ -59,6 +62,7 @@ export function CustomerDetailsStep({ state, dispatch }: Props) {
                         type="text"
                         className={inputClass}
                         value={state.plateNumber ?? ""}
+                        maxLength={16}
                         // Uppercase live so the canonical form is visible while typing;
                         // trim only on blur, so a space between words isn't stripped
                         // mid-keystroke. Format isn't validated — locked in Gate A,
@@ -74,6 +78,7 @@ export function CustomerDetailsStep({ state, dispatch }: Props) {
                         className={inputClass}
                         rows={3}
                         value={state.notes ?? ""}
+                        maxLength={500}
                         onChange={(e) => setField("notes", e.target.value)}
                     />
                 </div>

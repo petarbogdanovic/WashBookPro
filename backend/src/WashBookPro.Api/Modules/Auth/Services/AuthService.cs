@@ -56,6 +56,20 @@ public class AuthService(AppDbContext db, IConfiguration config) : IAuthService
         return new AuthResponse(accessToken, refreshToken, expiresAt, string.Empty);
     }
 
+    // One conditional UPDATE: a token that a newer sign-in or refresh has replaced
+    // matches no row, so the newer session stays.
+    public async Task LogoutAsync(string? refreshToken)
+    {
+        if (string.IsNullOrEmpty(refreshToken)) return;
+
+        await db.Users
+            .IgnoreQueryFilters()
+            .Where(u => u.RefreshToken == refreshToken)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(u => u.RefreshToken, (string?)null)
+                .SetProperty(u => u.RefreshTokenExpiresAt, (DateTimeOffset?)null));
+    }
+
     // Shared tablet (ADR-032): the role is always Worker, even when an owner is
     // signed in on the tablet, and there is no refresh token.
     public (string token, DateTimeOffset expiresAt) CreateTerminalToken(Guid userId, Guid tenantId, Guid workerId) =>

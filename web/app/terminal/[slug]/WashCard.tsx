@@ -16,7 +16,12 @@ interface Props {
 
 export default function WashCard({ wash: w, date, customerName, onFinish, onCorrect }: Props) {
   const voided = w.status === 2;
-  const startedOn = belgradeDateString(new Date(w.startedAt));
+  // A time, with its date when that is not the day being viewed.
+  const when = (iso: string) => {
+    const day = belgradeDateString(new Date(iso));
+    const time = formatTimeSr(iso);
+    return day === date ? time : `${time}, ${formatDateSr(belgradeNoon(day), { timeZone: "Europe/Belgrade" })}`;
+  };
 
   return (
     <article
@@ -34,8 +39,8 @@ export default function WashCard({ wash: w, date, customerName, onFinish, onCorr
       {customerName && <p className="mt-1 text-xl font-semibold break-words">{customerName}</p>}
       <p className="text-lg">{w.service.name}</p>
       <p className="text-[var(--wb-muted)]">
-        {w.bay.name} · Početak {formatTimeSr(w.startedAt)}
-        {startedOn !== date && `, ${formatDateSr(belgradeNoon(startedOn), { timeZone: "Europe/Belgrade" })}`}
+        {w.bay.name}
+        {w.status !== 1 && ` · Početak ${when(w.startedAt)}`}
       </p>
       {w.status !== 1 && <p className="text-[var(--wb-muted)]">Radnik: {w.startedBy.name}</p>}
       {w.status === 1 && w.priceRsd !== null && w.paymentMethod !== null && (
@@ -43,8 +48,15 @@ export default function WashCard({ wash: w, date, customerName, onFinish, onCorr
           <p className="text-lg font-semibold text-[var(--wb-success)]">
             {formatRsd(w.priceRsd)} · {PAYMENT[w.paymentMethod]}
           </p>
-          <p className="text-[var(--wb-muted)]">Počeo: {w.startedBy.name}</p>
-          <p className="text-[var(--wb-muted)]">Naplatio: {w.completedBy?.name}</p>
+          <p className="text-[var(--wb-muted)]">
+            Početak: {w.startedBy.name}, {when(w.startedAt)}
+          </p>
+          <p className="text-[var(--wb-muted)]">Naplata: {w.completedBy?.name}</p>
+          {w.lastCorrection && (
+            <p className="font-semibold">
+              Ispravka: {w.lastCorrection.by?.name ?? "vlasnik"}, {when(w.lastCorrection.at)}
+            </p>
+          )}
         </div>
       )}
       {voided && w.voidReason && <p className="italic break-words">{w.voidReason}</p>}

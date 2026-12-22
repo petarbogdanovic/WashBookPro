@@ -29,6 +29,7 @@ public class WashesController(
     TimeProvider timeProvider) : ControllerBase
 {
     private const decimal MaxPriceRsd = 1_000_000;
+    private const string CorrectedAction = "wash.corrected";
 
     // 403 and not 401: the web client answers 401 by refreshing and repeating.
     private const string PinRequiredError = "Potreban je PIN radnika.";
@@ -77,7 +78,9 @@ public class WashesController(
         new NamedRef(w.Bay.Id, w.Bay.Name),
         new NamedRef(w.Service.Id, w.Service.Name),
         new NamedRef(w.StartedBy.Id, w.StartedBy.Name),
-        w.CompletedBy == null ? null : new NamedRef(w.CompletedBy.Id, w.CompletedBy.Name));
+        w.CompletedBy == null ? null : new NamedRef(w.CompletedBy.Id, w.CompletedBy.Name),
+        // Filled in from the audit log, see WithLastCorrectionAsync.
+        null);
 
     [HttpPost]
     public async Task<IActionResult> Start([FromBody] StartWashRequest req)
@@ -352,7 +355,7 @@ public class WashesController(
         wash.PriceRsd = price;
         wash.PaymentMethod = paymentMethod;
         wash.PriceReason = priceReason;
-        audit.Add(nameof(Wash), wash.Id, "wash.corrected", oldValue, newValue, reason);
+        audit.Add(nameof(Wash), wash.Id, CorrectedAction, oldValue, newValue, reason);
 
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
@@ -383,7 +386,7 @@ public class WashesController(
             .Select(ToResponse)
             .ToListAsync();
 
-        return Ok(washes);
+        return Ok(await WithLastCorrectionAsync(washes));
     }
 
     private async Task<(Worker? Worker, IActionResult? Denied)> GetActiveWorkerAsync(Guid tenantId)
@@ -419,8 +422,41 @@ public class WashesController(
                 $"""SELECT * FROM "Washes" WHERE "Id" = {id} AND "TenantId" = {tenantId} FOR UPDATE""")
             .FirstOrDefaultAsync();
 
-    private Task<WashResponse> GetResponseAsync(Guid id) =>
-        db.Washes.Where(w => w.Id == id).Select(ToResponse).SingleAsync();
+    private async Task<WashResponse> GetResponseAsync(Guid id)
+    {
+        var wash = await db.Washes.Where(w => w.Id == id).Select(ToResponse).SingleAsync();
+        return (await WithLastCorrectionAsync([wash]))[0];
+    }
+
+    // One query for all the washes of the answer.
+    private async Task<List<WashResponse>> WithLastCorrectionAsync(List<WashResponse> washes)
+    {
+        if (washes.Count == 0) return washes;
+
+        var ids = washes.Select(w => w.Id).ToList();
+        var corrections = await db.AuditLogs
+            .Where(a => a.EntityType == nameof(Wash) && ids.Contains(a.EntityId) && a.Action == CorrectedAction)
+            .Select(a => new
+            {
+                a.EntityId,
+                a.At,
+                By = db.Workers
+                    .Where(w => w.Id == a.ActorWorkerId)
+                    .Select(w => new NamedRef(w.Id, w.Name))
+                    .FirstOrDefault(),
+            })
+            .ToListAsync();
+
+        var latest = corrections
+            .GroupBy(c => c.EntityId)
+            .ToDictionary(g => g.Key, g => g.MaxBy(c => c.At)!);
+
+        return washes
+            .Select(w => latest.TryGetValue(w.Id, out var c)
+                ? w with { LastCorrection = new LastCorrection(c.At, c.By) }
+                : w)
+            .ToList();
+    }
 
     // Postgres keeps microseconds; anything finer would make the audit row differ
     // from the stored wash.

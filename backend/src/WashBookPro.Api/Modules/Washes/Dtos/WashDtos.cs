@@ -14,6 +14,9 @@ public record CorrectWashRequest(PaymentMethod? PaymentMethod, decimal? PriceRsd
 
 public record NamedRef(Guid Id, string Name);
 
+// By is null when the owner corrected the wash from the dashboard.
+public record LastCorrection(DateTime At, NamedRef? By);
+
 public record WashResponse(
     Guid Id,
     Guid? ReservationId,
@@ -30,4 +33,5 @@ public record WashResponse(
     NamedRef Bay,
     NamedRef Service,
     NamedRef StartedBy,
-    NamedRef? CompletedBy);
+    NamedRef? CompletedBy,
+    LastCorrection? LastCorrection);

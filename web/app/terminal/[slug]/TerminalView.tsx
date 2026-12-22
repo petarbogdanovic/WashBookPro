@@ -12,7 +12,7 @@ import {
   type TerminalWorker,
   type Wash,
 } from "@/lib/terminal-api";
-import { logout } from "@/lib/auth";
+import { signOut } from "@/lib/auth";
 import { belgradeDateString, formatDateSr, formatTimeSr } from "@/lib/date-format";
 import CalendarDialog from "./CalendarDialog";
 import CancelDialog from "./CancelDialog";
@@ -188,8 +188,8 @@ export default function TerminalView({ slug }: Props) {
     mode === "today" ? items?.find((r) => r.id === noShowId && (r.status === 0 || r.status === 1)) : undefined;
   if (noShowId !== null && !noShowTarget) setNoShowId(null);
 
-  function handleLogout() {
-    logout();
+  async function handleLogout() {
+    await signOut();
     router.push("/login");
   }
 

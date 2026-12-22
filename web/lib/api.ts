@@ -19,6 +19,8 @@ type RequestOptions = {
   body?: unknown;
   token?: string;
   signal?: AbortSignal;
+  // Finishes even if the page is left.
+  keepalive?: boolean;
 };
 
 // Stops waiting when the signal fires; the promise itself keeps running. A
@@ -37,7 +39,7 @@ export async function apiFetch<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<T> {
-  const { method = "GET", body, token, signal } = options;
+  const { method = "GET", body, token, signal, keepalive } = options;
 
   const send = (authToken: string | null) =>
     fetch(`${API_URL}${path}`, {
@@ -48,6 +50,7 @@ export async function apiFetch<T>(
       },
       body: body ? JSON.stringify(body) : undefined,
       signal,
+      keepalive,
     });
 
   const sentToken = token ?? (typeof window !== "undefined" ? getAccessToken() : null);

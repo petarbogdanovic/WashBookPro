@@ -36,6 +36,19 @@ public class ResendEmailService : IEmailService
         _logger = logger;
     }
 
+    private static string ErrorName(string body)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(body);
+            return json.RootElement.TryGetProperty("name", out var name) ? name.ToString() : "unknown";
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            return "unknown";
+        }
+    }
+
     public async Task<bool> SendBookingConfirmationAsync(
         BookingConfirmationEmail email,
         CancellationToken cancellationToken = default)
@@ -56,8 +69,10 @@ public class ResendEmailService : IEmailService
             var response = await _http.PostAsync("emails", content, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
+                // Only the error's name: Resend's message can quote the recipient's address.
                 var error = await response.Content.ReadAsStringAsync(cancellationToken);
-                _logger.LogWarning("Resend API returned {StatusCode}: {Error}", response.StatusCode, error);
+                _logger.LogWarning(
+                    "Resend API returned {StatusCode}: {ErrorName}", response.StatusCode, ErrorName(error));
                 return false;
             }
             return true;

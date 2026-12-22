@@ -58,6 +58,7 @@ public static class EndpointTable
         new("POST", "/reservations", Public),
         new("POST", "/auth/login", Public),
         new("POST", "/auth/refresh", Public),
+        new("POST", "/auth/logout", Public),
         new("POST", "/auth/customer/register", Public),
         new("POST", "/auth/customer/login", Public),
         new("POST", "/auth/customer/refresh", Public),

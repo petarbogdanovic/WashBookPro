@@ -262,3 +262,92 @@ test("session cookie lasts days and is renewed by a refresh", async ({ page, con
   await expectDayLoaded(page);
   expect(await secondsLeft()).toBeGreaterThan(6 * DAY);
 });
+
+test("a hanging refresh gives up after 15 s and keeps the session", async ({ page }) => {
+  await breakAccessToken(page);
+  const before = await tokens(page);
+  // Never answered.
+  await page.route("**/auth/refresh", () => {});
+
+  await page.goto(TERMINAL);
+
+  await expect(page.getByText("Greška pri učitavanju rezervacija.")).toBeVisible({ timeout: 20_000 });
+  await expect(page).toHaveURL(TERMINAL);
+  expect(await tokens(page)).toEqual(before);
+});
+
+// The logout is always faked here: a real one would end the session of all tests.
+const signOutButton = (page: Page) => page.getByRole("button", { name: "Odjavi se" });
+
+async function expectSignedOut(page: Page, context: BrowserContext) {
+  await expect(page).toHaveURL(/\/login/);
+  expect(await tokens(page)).toEqual({ access: null, refresh: null });
+  expect((await context.cookies()).find((c) => c.name === "washbook_authed")).toBeUndefined();
+}
+
+for (const answer of ["204", "404", "offline", "no answer"]) {
+  test(`sign-out revokes the token and always works: ${answer}`, async ({ page, context }) => {
+    const bodies: unknown[] = [];
+    await page.route("**/auth/logout", (route) => {
+      if (route.request().method() === "OPTIONS") return route.fallback();
+      bodies.push(route.request().postDataJSON());
+      if (answer === "offline") return route.abort("internetdisconnected");
+      if (answer !== "no answer") return route.fulfill({ status: Number(answer), headers: CORS });
+    });
+    await page.goto(TERMINAL);
+    await expectDayLoaded(page);
+    const { refresh } = await tokens(page);
+
+    const clicked = Date.now();
+    await signOutButton(page).click();
+
+    await expectSignedOut(page, context);
+    expect(Date.now() - clicked).toBeLessThan(5_000);
+    expect(bodies).toEqual([{ refreshToken: refresh }]);
+  });
+}
+
+for (const locks of [true, false]) {
+  for (const speed of ["quick", "hanging"]) {
+    const variant = `${speed} refresh ${locks ? "with" : "without"} Web Locks`;
+
+    test(`a running refresh stores nothing after sign-out: ${variant}`, async ({ page, context }) => {
+      if (!locks) await disableLocks(page);
+      await page.goto("/login");
+      const { refresh } = await tokens(page);
+      await setBadAccessToken(page);
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      let asked = false;
+      await page.route("**/auth/refresh", async (route) => {
+        asked = true;
+        await held;
+        await route.fulfill(lateSuccess);
+      });
+      const bodies: unknown[] = [];
+      await page.route("**/auth/logout", (route) => {
+        if (route.request().method() === "OPTIONS") return route.fallback();
+        bodies.push(route.request().postDataJSON());
+        return route.fulfill({ status: 204, headers: CORS });
+      });
+      await fakeWashes(page);
+      await page.route("**/reservations?date=*", (route) => route.fulfill({ status: 401, headers: CORS }));
+      await page.goto(TERMINAL);
+      await expect.poll(() => asked).toBe(true);
+
+      await signOutButton(page).click();
+      if (speed === "quick") {
+        await page.waitForTimeout(300);
+        release();
+      }
+
+      await expect.poll(() => bodies.length).toBe(1);
+      // The new token if the refresh was in time, else the one that was there.
+      expect(bodies[0]).toEqual({ refreshToken: speed === "quick" ? "late-refresh" : refresh });
+      await expectSignedOut(page, context);
+      release();
+      await page.waitForTimeout(500);
+      expect(await tokens(page)).toEqual({ access: null, refresh: null });
+    });
+  }
+}

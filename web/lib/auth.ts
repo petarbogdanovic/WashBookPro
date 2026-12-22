@@ -85,6 +85,52 @@ export function logout(): void {
   document.cookie = "washbook_authed=; path=/; max-age=0";
 }
 
+// A deliberate sign-out waits this long for the server at most.
+const SIGN_OUT_MS = 3_000;
+
+// A sign-out by the user: the refresh token is also revoked on the server. It
+// always ends the local session, whatever the server answers.
+export async function signOut(): Promise<void> {
+  const startedAt = performance.now();
+  // A running refresh is about to replace the token; revoke the one it brings.
+  const refreshToken = await takeSession(AbortSignal.timeout(SIGN_OUT_MS / 2));
+  if (!refreshToken) return;
+  try {
+    await apiFetch<void>("/auth/logout", {
+      method: "POST",
+      body: { refreshToken },
+      keepalive: true,
+      signal: AbortSignal.timeout(Math.max(0, Math.round(SIGN_OUT_MS - (performance.now() - startedAt)))),
+    });
+  } catch {
+    // Offline or too slow: the token stays valid on the server until it expires.
+  }
+}
+
+// Ends the local session and returns its refresh token. Waits for a refresh in
+// this or another tab first, but only until `limit`: a refresh that is still
+// running after that finds the session gone and stores nothing.
+async function takeSession(limit: AbortSignal): Promise<string | null> {
+  const take = () => {
+    const token = getRefreshToken();
+    logout();
+    return token;
+  };
+  // Without Web Locks (plain http) only a refresh in this tab can be waited for.
+  if (!navigator.locks) {
+    await Promise.race([
+      refreshInFlight,
+      new Promise((resolve) => limit.addEventListener("abort", resolve, { once: true })),
+    ]);
+    return take();
+  }
+  try {
+    return await navigator.locks.request("washbook_refresh", { signal: limit }, take);
+  } catch {
+    return take();
+  }
+}
+
 // ── Helpers ───────────────────────────────────────────────────
 
 export function getRole(): string | null {
@@ -106,6 +152,9 @@ export function saveTenantSlug(slug: string): void {
 // TODO: Super Admin impersonation — dokumentovati u novom ADR kada zatreba
 
 // ── Refresh ───────────────────────────────────────────────────
+
+// A request that hangs would block everything that waits for the new token.
+const REFRESH_TIMEOUT_MS = 15_000;
 
 // "expired": the session is over (401 from /auth/refresh, or nothing to refresh).
 // "unavailable": offline or server error; the session may still be valid.
@@ -147,6 +196,10 @@ async function requestRefresh(refreshToken: string): Promise<RefreshResult> {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ refreshToken }),
+      // A timeout is "unavailable" below and does not sign out by itself. But if the
+      // server had already rotated the token, the next refresh gets 401 and does
+      // (finding S1, to be solved in Sprint A4).
+      signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
     });
 
     if (res.status === 401) {

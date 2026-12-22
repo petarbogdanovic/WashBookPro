@@ -44,7 +44,7 @@ public sealed class WashTests(PostgresFixture fixture)
         Assert.Equal(
             ["id", "reservationId", "plateNumber", "status", "startedAt", "completedAt", "listPriceRsd",
                 "priceRsd", "priceReason", "paymentMethod", "voidedAt", "voidReason", "bay", "service",
-                "startedBy", "completedBy"],
+                "startedBy", "completedBy", "lastCorrection"],
             body.EnumerateObject().Select(p => p.Name));
         Assert.Equal(id, body.GetProperty("id").GetGuid());
         Assert.Equal(0, body.GetProperty("status").GetInt32());

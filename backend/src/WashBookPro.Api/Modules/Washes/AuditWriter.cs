@@ -10,8 +10,10 @@ namespace WashBookPro.Api.Modules.Washes;
 public interface IAuditWriter
 {
     // Only adds the row to the request's DbContext: the caller's SaveChanges commits
-    // it together with the change it describes.
-    void Add(string entityType, Guid entityId, string action, object? oldValue, object? newValue, string? reason = null);
+    // it together with the change it describes. `asAccount` leaves out the worker of
+    // the token, for what the signed-in account did and no worker can be blamed for.
+    void Add(string entityType, Guid entityId, string action, object? oldValue, object? newValue, string? reason = null,
+        bool asAccount = false);
 }
 
 public class AuditWriter(
@@ -26,7 +28,8 @@ public class AuditWriter(
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    public void Add(string entityType, Guid entityId, string action, object? oldValue, object? newValue, string? reason = null)
+    public void Add(string entityType, Guid entityId, string action, object? oldValue, object? newValue, string? reason = null,
+        bool asAccount = false)
     {
         var tenantId = tenantContext.TenantId
             ?? throw new InvalidOperationException("An audit row needs a tenant.");
@@ -41,7 +44,7 @@ public class AuditWriter(
             EntityType = entityType,
             EntityId = entityId,
             Action = action,
-            ActorWorkerId = workerContext.WorkerId,
+            ActorWorkerId = asAccount ? null : workerContext.WorkerId,
             ActorUserId = Guid.TryParse(sub, out var userId) ? userId : null,
             At = timeProvider.GetUtcNow().UtcDateTime,
             OldValue = oldValue is null ? null : JsonSerializer.Serialize(oldValue, JsonOptions),

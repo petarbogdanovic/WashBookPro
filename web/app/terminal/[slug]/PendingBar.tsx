@@ -70,7 +70,7 @@ export default function PendingBar({ items, conflicts, onOpen, onRemove }: Props
                       onClick={() => setToRemove(item)}
                       className="min-h-16 rounded-xl border border-[var(--wb-border-strong)] px-5"
                     >
-                      Proverio sam, zatvori
+                      Provereno, zatvori
                     </button>
                   </div>
                 </li>

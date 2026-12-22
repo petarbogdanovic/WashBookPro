@@ -205,14 +205,11 @@ public class CustomerAuthController(
         if (emailTaken)
             return Conflict(new { error = "Email adresa je već zauzeta." });
 
-        var oldEmail = customer.Email;
         customer.Email = request.NewEmail;
         await db.SaveChangesAsync();
 
         // TODO: send verification email to new address in Faza 2
-        logger.LogInformation(
-            "Customer {CustomerId} changed email from {OldEmail} to {NewEmail}",
-            customerId, oldEmail, request.NewEmail);
+        logger.LogInformation("Customer {CustomerId} changed email", customerId);
 
         return NoContent();
     }

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { getAccessToken, getRole, getTenantSlug, logout } from "@/lib/auth";
+import { getAccessToken, getRole, getTenantSlug, signOut } from "@/lib/auth";
 import {
   CalendarDays,
   LayoutDashboard,
@@ -55,8 +55,8 @@ export function DashboardSidebar() {
     setTenantSlug(getTenantSlug());
   }, [router]);
 
-  function handleLogout() {
-    logout();
+  async function handleLogout() {
+    await signOut();
     router.push("/login");
   }
 

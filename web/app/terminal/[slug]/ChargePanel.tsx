@@ -140,7 +140,7 @@ export default function ChargePanel({ slug, today, kind, washId, wash, current, 
   const startedOn = shown.startedAt && belgradeDateString(new Date(shown.startedAt));
   const since =
     shown.startedAt &&
-    `od ${formatTimeSr(shown.startedAt)}` +
+    formatTimeSr(shown.startedAt) +
       (startedOn !== today
         ? `, ${formatDateSr(belgradeNoon(startedOn!), { timeZone: "Europe/Belgrade" })}`
         : "");
@@ -177,8 +177,7 @@ export default function ChargePanel({ slug, today, kind, washId, wash, current, 
                 {shown.serviceName} · {shown.bayName}
               </p>
               <p className="text-[var(--wb-muted)]">
-                {shown.startedBy && `Počeo: ${shown.startedBy} `}
-                {since}
+                {since && `Početak: ${shown.startedBy ? `${shown.startedBy}, ` : ""}${since}`}
               </p>
             </div>
 
@@ -282,7 +281,9 @@ export default function ChargePanel({ slug, today, kind, washId, wash, current, 
                 <p className="text-lg">
                   {flow.unanswered
                     ? "Prethodno slanje je možda zapisano. Proverite karticu."
-                    : "Ništa nije poslato. Zatvorite, proverite karticu pa otvorite ponovo."}
+                    : resumed
+                      ? "Zatvorite, proverite karticu pa otvorite ponovo."
+                      : "Ništa nije poslato. Zatvorite, proverite karticu pa otvorite ponovo."}
                 </p>
               </div>
             ) : failed ? (

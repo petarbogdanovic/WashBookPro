@@ -1,4 +1,7 @@
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { breadcrumbOptions } from "../lib/sentry-options";
 import { expect, test } from "./session-fixtures";
 import { SLUG } from "./roles";
 
@@ -191,7 +194,7 @@ const pendingItem = (page: Page, plate: string, kind: string) =>
 // What the server has instead of an entry.
 const checks = (page: Page) => page.getByRole("region", { name: /^Proverite/ });
 const closeCheck = async (page: Page) => {
-  await checks(page).getByRole("button", { name: "Proverio sam, zatvori" }).click();
+  await checks(page).getByRole("button", { name: "Provereno, zatvori" }).click();
   const confirm = page.getByRole("dialog", { name: "Zatvoriti upozorenje?" });
   await expect(confirm).toContainText("Vaš unos se briše");
   await confirm.getByRole("button", { name: "Da, zatvori" }).click();
@@ -326,7 +329,7 @@ test("nothing is preselected and there is no PIN before a method is chosen", asy
 
   await expect(panel(page)).toContainText("BG111AA");
   await expect(panel(page)).toContainText("Kompletno pranje · Boks 1");
-  await expect(panel(page)).toContainText("Počeo: Marko Petrović od 10:15");
+  await expect(panel(page)).toContainText("Početak: Marko Petrović, 10:15");
   await expect(panel(page)).toContainText("Pogrešno pokrenuto pranje stornira vlasnik.");
   await expect(priceButton(page)).toContainText("1.500 RSD");
   await expect(method(page, "Keš")).toHaveAttribute("aria-pressed", "false");
@@ -613,7 +616,7 @@ test("ids saved on another day are checked on that day", async ({ page }) => {
     await reload(page);
   }
   // Closing asks first, like any removal.
-  await conflict.getByRole("button", { name: "Proverio sam, zatvori" }).click();
+  await conflict.getByRole("button", { name: "Provereno, zatvori" }).click();
   await page.getByRole("button", { name: "Ne, zadrži" }).click();
   await expect(conflict).toBeVisible();
   await closeCheck(page);
@@ -793,7 +796,7 @@ test("a wash left from yesterday can be finished", async ({ page }) => {
   await open(page);
   await expect(card(page, "BG444DD")).toContainText("21. decembar 2026.");
   await finishButton(page, "BG444DD").click();
-  await expect(panel(page)).toContainText("od 10:15, 21. decembar 2026.");
+  await expect(panel(page)).toContainText("Početak: Marko Petrović, 10:15, 21. decembar 2026.");
   await pay(page, "Kartica");
   await expect(notice(page, "Naplaćeno")).toContainText("BG444DD");
 });
@@ -912,8 +915,8 @@ test("a completed wash shows who started and who charged it", async ({ page }) =
   const api = await mockApi(page);
   api.washes = [wash("b", 1, "BG222BB", TODAY, { completedBy: jovana })];
   await open(page);
-  await expect(card(page, "BG222BB")).toContainText("Počeo: Marko Petrović");
-  await expect(card(page, "BG222BB")).toContainText("Naplatio: Jovana");
+  await expect(card(page, "BG222BB")).toContainText("Početak: Marko Petrović, 10:15");
+  await expect(card(page, "BG222BB")).toContainText("Naplata: Jovana");
 });
 
 test("the confirmation takes the tap and closes", async ({ page }) => {
@@ -1057,6 +1060,134 @@ test("a reopened item does not claim that it was never sent", async ({ page }) =
   }
 });
 
+test("a completed wash shows who corrected it", async ({ page }) => {
+  const api = await mockApi(page);
+  api.washes = [
+    wash("a", 1, "BG111AA", TODAY, { lastCorrection: { at: "2026-12-22T17:20:00Z", by: jovana } }),
+    wash("b", 1, "BG222BB", TODAY, { lastCorrection: { at: "2026-12-23T08:05:00Z", by: null } }),
+    // The field is null, or missing from an older backend.
+    wash("c", 1, "BG333CC", TODAY, { lastCorrection: null }),
+    wash("d", 1, "BG444DD"),
+  ];
+  await open(page);
+
+  await expect(card(page, "BG111AA")).toContainText("Naplata: Marko PetrovićIspravka: Jovana, 18:20");
+  await expect(card(page, "BG222BB")).toContainText("Ispravka: vlasnik, 09:05, 23. decembar 2026.");
+  await expect(card(page, "BG333CC")).not.toContainText("Ispravka");
+  await expect(card(page, "BG444DD")).not.toContainText("Ispravka");
+});
+
+test("a reopened correction of a changed wash does not say nothing was sent", async ({ page }) => {
+  const api = await mockApi(page);
+  api.washes = [wash("b", 1, "BG222BB")];
+  api.plan = ["offline"];
+  await open(page);
+  await correctButton(page, "BG222BB").click();
+  await reasonField(page).fill("Platio kešom");
+  await pay(page, "Keš");
+  await expect(panel(page).getByRole("alert")).toHaveText(LOST);
+  await closePanel(page);
+  await correctButton(page, "BG222BB").click();
+
+  Object.assign(api.washes[0], { priceRsd: 900 });
+  await page.clock.runFor(31_000);
+  await expect(panel(page).getByRole("alert")).toContainText("Pranje je u međuvremenu promenjeno.");
+  await expect(panel(page)).not.toContainText(/nije poslato/i);
+});
+
+test("a request limit shows the server's reason, not a locked worker", async ({ page }) => {
+  const api = await mockApi(page);
+  api.washes = [wash("a", 0, "BG111AA")];
+  const reason = "Previše zahteva. Sačekajte pa pokušajte ponovo.";
+  await page.route("**/terminal/session", (route) =>
+    route.request().method() === "OPTIONS"
+      ? route.fallback()
+      : route.fulfill({ status: 429, headers: CORS, json: { error: reason, retryAfterSeconds: 30 } }),
+  );
+  await open(page);
+  await finishButton(page, "BG111AA").click();
+  await pay(page, "Keš");
+
+  await expect(panel(page).getByRole("alert")).toHaveText(reason);
+  await expect(panel(page)).not.toContainText(/zaključan|pogrešnih/i);
+  await expect(page.getByTestId("lock-countdown")).toHaveText(/^0:(30|29)$/);
+  await page.clock.runFor(31_000);
+  await expect(panel(page).getByRole("button", { name: "1", exact: true })).toBeEnabled();
+});
+
+// The real SDK in a blank page: the running app has no DSN, so it records nothing.
+test("a click leaves no plate or name in a Sentry breadcrumb", async ({ page }) => {
+  const modules = path.join(__dirname, "../node_modules/.pnpm");
+  const installed = (name: string) =>
+    path.join(modules, readdirSync(modules).find((d) => d.startsWith(`${name}@`))!, "node_modules");
+  const sdk = path.join(installed("@sentry+browser"), "@sentry");
+  const vitals = path.join(installed("@sentry+browser-utils"), "web-vitals/dist/web-vitals.js");
+  const files = {
+    "@sentry/browser-utils": "browser-utils/build/esm/index.js",
+    "@sentry/core": "core/build/esm/index.js",
+    "@sentry/core/browser": "core/build/esm/browser.js",
+    "@sentry/conventions/attributes": "conventions/dist/attributes.mjs",
+    "@sentry/conventions/op": "conventions/dist/op.mjs",
+  };
+  const imports = {
+    ...Object.fromEntries(Object.entries(files).map(([name, file]) => [name, `/sdk/${file}`])),
+    "web-vitals": "/web-vitals.js",
+  };
+  await page.route("http://sentry.test/**", (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === "/") {
+      return route.fulfill({
+        contentType: "text/html",
+        body: `<script type="importmap">${JSON.stringify({ imports })}</script>
+          <button aria-label="Ukloni neposlato: BG123AB" title="Ana Anić">X</button>`,
+      });
+    }
+    if (pathname === "/web-vitals.js") {
+      return route.fulfill({ contentType: "text/javascript", body: readFileSync(vitals) });
+    }
+    let file = path.join(sdk, pathname.slice("/sdk/".length));
+    if (!existsSync(file)) file = `${file}.js`;
+    return route.fulfill({ contentType: "text/javascript", body: readFileSync(file) });
+  });
+
+  const breadcrumbsAfterClick = async (options: { dom: boolean }) => {
+    await page.goto("http://sentry.test/");
+    await page.evaluate(async (options) => {
+      // The package index also pulls in replay and feedback; only these are needed.
+      const browser = "/sdk/browser/build/npm/esm/prod";
+      const modules = [`${browser}/sdk.js`, `${browser}/integrations/breadcrumbs.js`, "@sentry/core"];
+      const [{ init }, { breadcrumbsIntegration }, core] = await Promise.all(modules.map((m) => import(m)));
+      const state = window as unknown as { sent: string; report: () => Promise<void> };
+      init({
+        dsn: "http://key@sentry.test/1",
+        integrations: [breadcrumbsIntegration(options)],
+        beforeSend: (event: { breadcrumbs?: unknown }) => {
+          state.sent = JSON.stringify(event.breadcrumbs ?? []);
+          return null;
+        },
+      });
+      state.report = async () => {
+        core.captureException(new Error("boom"));
+        await core.flush(2000);
+      };
+    }, options);
+    await page.getByRole("button").click();
+    await page.evaluate(() => (window as unknown as { report: () => Promise<void> }).report());
+    await expect.poll(() => page.evaluate(() => (window as unknown as { sent?: string }).sent)).toBeDefined();
+    return page.evaluate(() => (window as unknown as { sent: string }).sent);
+  };
+
+  // The control: with click breadcrumbs on, the label would go along.
+  expect(await breadcrumbsAfterClick({ dom: true })).toContain("BG123AB");
+  const sent = await breadcrumbsAfterClick(breadcrumbOptions);
+  expect(sent).not.toContain("BG123AB");
+  expect(sent).not.toContain("Ana");
+  // And the app starts Sentry with these options.
+  expect(readFileSync(path.join(__dirname, "../instrumentation-client.ts"), "utf8")).toContain(
+    "integrations: [Sentry.breadcrumbsIntegration(breadcrumbOptions)]",
+  );
+});
+
 async function expectAtLeast(targets: Locator, size: number) {
   const count = await targets.count();
   expect(count).toBeGreaterThan(0);
@@ -1169,7 +1300,7 @@ test("design review screenshots", async ({ page }) => {
         await settle(page);
         await page.screenshot({
           path: `${SCREENS}/finish-${view}-${theme}-${size.width}x${size.height}.png`,
-          fullPage: view === "day",
+          fullPage: view === "day" || view === "corrected",
         });
       };
       data();
@@ -1183,6 +1314,11 @@ test("design review screenshots", async ({ page }) => {
       await reload(page);
       await expect(page.locator("html")).toHaveAttribute("data-terminal-theme", theme);
       await shot("day");
+
+      Object.assign(api.washes[2], { lastCorrection: { at: `${TODAY}T17:20:00Z`, by: jovana } });
+      await page.clock.runFor(31_000);
+      await expect(card(page, "BG222BB")).toContainText("Ispravka: Jovana");
+      await shot("corrected");
 
       await column(page, "Zakazano").getByRole("button", { name: "Nije došao" }).click();
       await expect(panel(page)).toContainText("Klijent nije došao?");
@@ -1245,7 +1381,7 @@ test("design review screenshots", async ({ page }) => {
       await page.clock.runFor(31_000);
       await expect(checks(page)).toContainText("Vaš unos (ne važi)");
       await shot("conflict");
-      await checks(page).getByRole("button", { name: "Proverio sam, zatvori" }).click();
+      await checks(page).getByRole("button", { name: "Provereno, zatvori" }).click();
       await expect(page.getByRole("dialog", { name: "Zatvoriti upozorenje?" })).toBeVisible();
       await shot("conflict-close");
       await page.getByRole("button", { name: "Ne, zadrži" }).click();

@@ -2,9 +2,13 @@ using System.Data;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using WashBookPro.Api.Common.Extensions;
 using WashBookPro.Api.Common.Persistence;
 using WashBookPro.Api.Modules.Auth.Services;
+using WashBookPro.Api.Modules.Washes;
+using WashBookPro.Api.Modules.Workers.Entities;
 using WashBookPro.Api.Modules.Workers.Dtos;
 
 namespace WashBookPro.Api.Modules.Workers;
@@ -18,6 +22,7 @@ public class TerminalController(
     AppDbContext db,
     ITenantContext tenantContext,
     IAuthService authService,
+    IAuditWriter audit,
     TimeProvider timeProvider) : ControllerBase
 {
     private const string WrongPinError = "Pogrešan PIN.";
@@ -39,6 +44,7 @@ public class TerminalController(
     // Wrong PIN is 403, not 401: the web client answers 401 by refreshing the token
     // and repeating the request, which would count one mistake twice.
     [HttpPost("session")]
+    [EnableRateLimiting(RateLimitingExtensions.TerminalSessionPolicy)]
     public async Task<IActionResult> CreateSession([FromBody] TerminalSessionRequest req)
     {
         if (tenantContext.TenantId is not { } tenantId
@@ -76,7 +82,18 @@ public class TerminalController(
         }
         else if (++worker.FailedPinAttempts >= WorkerPin.MaxFailedAttempts)
         {
-            worker.LockedUntil = now + WorkerPin.LockDuration;
+            // Postgres keeps microseconds; anything finer would make the audit row differ.
+            var lockedUntil = now + WorkerPin.LockDuration;
+            worker.LockedUntil = lockedUntil.AddTicks(-(lockedUntil.Ticks % TimeSpan.TicksPerMicrosecond));
+
+            // One row per lockout: later attempts return above, under the same row lock.
+            audit.Add(
+                nameof(Worker),
+                worker.Id,
+                "worker.locked",
+                oldValue: null,
+                newValue: new { worker.LockedUntil },
+                asAccount: true);
         }
 
         // Before any response: a failed attempt has to stay counted.

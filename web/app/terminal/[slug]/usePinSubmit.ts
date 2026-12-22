@@ -24,7 +24,9 @@ interface Options {
 // Worker circle, PIN, send. Shared by the wash entry and the charge panel.
 export function usePinSubmit({ requestKey, missing, send, onAttempt, onSent, onRefused, reload, reopened }: Options) {
   const [picked, setPicked] = useState<TerminalWorker | null>(null);
-  const [locks, setLocks] = useState<Record<string, number>>({});
+  // Workers for whom the server asked to wait, with its own reason: a locked
+  // worker and a request limit are both answered with 429.
+  const [locks, setLocks] = useState<Record<string, { until: number; reason: string }>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // The request whose outcome is unknown, if the token may still retry it.
@@ -107,7 +109,8 @@ export function usePinSubmit({ requestKey, missing, send, onAttempt, onSent, onR
         setMessage(`${(err as ApiError).message} Preostalo pokušaja: ${body.attemptsLeft}.`);
       } else if (status === 429 && typeof body?.retryAfterSeconds === "number") {
         const until = Date.now() + body.retryAfterSeconds * 1000;
-        setLocks((current) => ({ ...current, [picked.id]: until }));
+        const next = { until, reason: (err as ApiError).message };
+        setLocks((current) => ({ ...current, [picked.id]: next }));
       } else if (status === 0 || status >= 500) {
         setMessage(
           unanswered
@@ -128,7 +131,7 @@ export function usePinSubmit({ requestKey, missing, send, onAttempt, onSent, onR
     else setBusy(false);
   }
 
-  const lockedUntil = picked ? (locks[picked.id] ?? null) : null;
+  const lock = picked ? locks[picked.id] : undefined;
   const unlock = useCallback(() => {
     if (!picked) return;
     setLocks((current) => {
@@ -144,7 +147,8 @@ export function usePinSubmit({ requestKey, missing, send, onAttempt, onSent, onR
     picked,
     message,
     busy,
-    lockedUntil,
+    lockedUntil: lock?.until ?? null,
+    lockReason: lock?.reason ?? null,
     unanswered,
     edited,
     toCircles,

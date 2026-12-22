@@ -26,6 +26,9 @@ public partial class ReservationsController : ControllerBase
     // candidate slot starts in GetAvailability's loop.
     private const int SlotBufferMinutes = 15;
 
+    // Far above any valid booking body.
+    private const int BookingBodyLimit = 16 * 1024;
+
     private const string NotFoundError = "Rezervacija nije pronađena.";
     private const string InProgressError = "Pranje je već u toku.";
     private const string CompletedError = "Rezervacija je već završena.";
@@ -299,6 +302,7 @@ public partial class ReservationsController : ControllerBase
     [HttpPost]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitingExtensions.PublicReservationsPolicy)]
+    [RequestSizeLimit(BookingBodyLimit)]
     public async Task<IActionResult> Create([FromBody] CreateReservationRequest request)
     {
         var tenant = await ResolveTenantAsync(request.TenantSlug);
@@ -331,6 +335,7 @@ public partial class ReservationsController : ControllerBase
     // POST /reservations/walk-in — authorized, worker/owner terminal
     [HttpPost("walk-in")]
     [Authorize(Roles = "Worker,Owner")]
+    [RequestSizeLimit(BookingBodyLimit)]
     public async Task<IActionResult> CreateWalkIn([FromBody] WalkInRequest request)
     {
         var tenantId = _tenantContext.TenantId;
