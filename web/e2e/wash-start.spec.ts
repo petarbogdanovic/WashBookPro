@@ -509,7 +509,7 @@ test("a hanging token refresh does not hang the entry, and is not aborted", asyn
   await enterPin(page, PIN);
 
   // The limit is 10 real seconds.
-  await expect(entry(page).getByRole("alert")).toHaveText("Nema veze sa serverom. Unesite PIN ponovo.", {
+  await expect(entry(page).getByRole("alert")).toHaveText("Nije poslato: nema veze sa serverom. Unesite PIN ponovo.", {
     timeout: 15_000,
   });
   await expect(keypadKey(page, "1")).toBeEnabled();
@@ -648,7 +648,9 @@ test("washes and reservations: each car shown once, in the right column", async 
   await expect(running.filter({ hasText: "BG111AA" })).toContainText("Radnik: Marko Petrović");
   await expect(running.filter({ hasText: "BG444DD" })).toContainText("Početak 17:30, 21. decembar 2026.");
   await expect(running.filter({ hasText: "Stara Uradi" })).toHaveCount(1);
-  await expect(running.getByRole("button")).toHaveCount(0);
+  // A wash in progress can only be finished; a reservation in progress has no action.
+  await expect(running.getByRole("button")).toHaveText(Array(2).fill("Gotovo i naplaćeno"));
+  await expect(running.filter({ hasText: "Stara Uradi" }).getByRole("button")).toHaveCount(0);
 
   const done = column(page, "Završeno").getByRole("article");
   await expect(done).toHaveCount(2);

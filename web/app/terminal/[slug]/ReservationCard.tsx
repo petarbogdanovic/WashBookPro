@@ -10,16 +10,19 @@ interface Props {
   reservation: TerminalReservation;
   mode: DayMode;
   loading: boolean;
+  now: number;
   onStart: (reservation: TerminalReservation) => void;
   onCancel: (reservation: TerminalReservation) => void;
+  onNoShow: (reservation: TerminalReservation) => void;
 }
 
-export default function ReservationCard({ reservation: r, mode, loading, onStart, onCancel }: Props) {
+export default function ReservationCard({ reservation: r, mode, loading, now, onStart, onCancel, onNoShow }: Props) {
   const dropped = r.status === 4 || r.status === 5;
   // Pending (0) is legacy data and behaves like Confirmed.
   const scheduled = r.status === 0 || r.status === 1;
   const canStart = scheduled && mode === "today";
   const canCancel = scheduled && mode !== "past";
+  const canNoShow = canStart && new Date(r.startsAt).getTime() <= now;
 
   return (
     <article
@@ -48,14 +51,20 @@ export default function ReservationCard({ reservation: r, mode, loading, onStart
 
       {(canStart || canCancel) && (
         <div className="mt-4 flex flex-wrap gap-3">
+          {/* "Počni" is alone on its row when there are three, so it stays the main one. */}
           {canStart && (
-            <ActionButton onClick={() => onStart(r)} loading={loading}>
+            <ActionButton onClick={() => onStart(r)} loading={loading} wide={canNoShow}>
               ▶ Počni
             </ActionButton>
           )}
           {canCancel && (
             <ActionButton onClick={() => onCancel(r)} loading={loading} danger>
               ✗ Otkaži
+            </ActionButton>
+          )}
+          {canNoShow && (
+            <ActionButton onClick={() => onNoShow(r)} loading={loading} quiet>
+              Nije došao
             </ActionButton>
           )}
         </div>
@@ -68,18 +77,22 @@ interface ActionButtonProps {
   onClick: () => void;
   loading: boolean;
   danger?: boolean;
+  quiet?: boolean;
+  wide?: boolean;
   children: React.ReactNode;
 }
 
-function ActionButton({ onClick, loading, danger, children }: ActionButtonProps) {
+function ActionButton({ onClick, loading, danger, quiet, wide, children }: ActionButtonProps) {
   return (
     <button
       onClick={onClick}
       disabled={loading}
-      className={`min-h-14 min-w-24 flex-1 whitespace-nowrap rounded-xl px-3 text-lg font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
+      className={`min-h-14 min-w-fit flex-1 whitespace-nowrap rounded-xl px-3 text-lg font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${wide ? "basis-full" : ""} ${
         danger
           ? "border-2 border-[var(--wb-danger)] text-[var(--wb-danger)]"
-          : "bg-[var(--wb-accent)] text-[var(--wb-on-accent)]"
+          : quiet
+            ? "border-2 border-[var(--wb-border-strong)]"
+            : "bg-[var(--wb-accent)] text-[var(--wb-on-accent)]"
       }`}
     >
       {loading ? "..." : children}

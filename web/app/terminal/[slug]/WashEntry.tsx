@@ -1,27 +1,31 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { ApiError } from "@/lib/api";
 import {
   startWash,
   type TerminalReservation,
-  type TerminalSession,
   type TerminalWorker,
   type Wash,
 } from "@/lib/terminal-api";
 import { formatTimeSr } from "@/lib/date-format";
-import { PinPad, WorkerCircles } from "./PinPanel";
+import { findPending, removePending, savePending, type PendingItem } from "./pending";
 import { normalizePlate, plateError } from "./plate";
 import { useEntryData } from "./useEntryData";
-import { useWorkerSession } from "./useWorkerSession";
+import { usePinSubmit } from "./usePinSubmit";
 import { newWashId } from "./washId";
+import WorkerStep from "./WorkerStep";
 
 interface Props {
   slug: string;
-  // Set when the wash starts from a reservation.
+  // Set when the wash starts from a reservation that is on the shown day.
   reservation: TerminalReservation | null;
+  // An unsent start that is opened again, with the same id.
+  resumed: PendingItem | null;
+  today: string;
+  // Reports the id of this entry, so it is not checked while being sent.
+  onId: (washId: string) => void;
   onClose: () => void;
   // `confirmedBy` entered the PIN; the wash may be under another name.
   onStarted: (wash: Wash, confirmedBy: TerminalWorker) => void;
@@ -36,36 +40,23 @@ const tile = (selected: boolean) =>
       : "border-[var(--wb-border-strong)] bg-[var(--wb-surface)]"
   }`;
 
-export default function WashEntry({ slug, reservation, onClose, onStarted }: Props) {
+export default function WashEntry({ slug, reservation, resumed, today, onId, onClose, onStarted }: Props) {
   const { data, failed, reload } = useEntryData(slug);
   // One id per entry: every retry sends it again, so nothing is recorded twice.
-  const [washId] = useState(newWashId);
-  const [plate, setPlate] = useState(() => reservation?.plateNumber?.toUpperCase() ?? "");
-  const [serviceChoice, setServiceId] = useState(reservation?.service.id ?? "");
-  const [bayChoice, setBayId] = useState(reservation?.bay.id ?? "");
-  const [picked, setPicked] = useState<TerminalWorker | null>(null);
-  const [locks, setLocks] = useState<Record<string, number>>({});
-  const [message, setMessage] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  // The request whose outcome is unknown, if the token may still retry it.
-  const [retryKey, setRetryKey] = useState<string | null>(null);
-  // Some attempt may have been saved although no answer arrived.
-  const unconfirmed = useRef(false);
+  const [washId] = useState(() => resumed?.washId ?? newWashId());
+  const [initialPlate] = useState(() => resumed?.plate ?? reservation?.plateNumber?.toUpperCase() ?? "");
+  const [plate, setPlate] = useState(initialPlate);
+  const [serviceChoice, setServiceId] = useState(resumed?.serviceId ?? reservation?.service.id ?? "");
+  const [bayChoice, setBayId] = useState(resumed?.bayId ?? reservation?.bay.id ?? "");
   const [conflict, setConflict] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
-
-  const { session, signIn, signOut } = useWorkerSession(() => {
-    if (picked) setMessage("Odjavljeni ste zbog mirovanja. Izaberite svoj krug.");
-    setPicked(null);
-    setRetryKey(null);
-  });
+  const reservationId = resumed ? resumed.reservationId : (reservation?.id ?? null);
 
   const services = data?.services ?? [];
   const bays = data?.bays ?? [];
   const serviceId = services.some((s) => s.id === serviceChoice) ? serviceChoice : "";
   const bayId = bays.some((b) => b.id === bayChoice) ? bayChoice : bays.length === 1 ? bays[0].id : "";
   const requestKey = JSON.stringify([normalizePlate(plate), serviceId, bayId]);
-  const canRetry = session !== null && retryKey === requestKey;
   const liveError = plateError(plate, reservation !== null && plate !== "");
 
   function missing(): string | null {
@@ -77,110 +68,61 @@ export default function WashEntry({ slug, reservation, onClose, onStarted }: Pro
     return null;
   }
 
-  // The token is only for retrying the same start: a change drops it.
+  const item = (): PendingItem => ({
+    kind: "start",
+    washId,
+    reservationId,
+    plate: plate.trim(),
+    serviceId: serviceId || serviceChoice,
+    serviceName: services.find((s) => s.id === serviceId)?.name ?? resumed?.serviceName ?? "",
+    bayId: bayId || bayChoice,
+    bayName: bays.find((b) => b.id === bayId)?.name ?? resumed?.bayName ?? "",
+    paymentMethod: null,
+    price: "",
+    reason: "",
+    listPriceRsd: null,
+    startedAt: null,
+    oldPriceRsd: null,
+    oldPaymentMethod: null,
+    savedAt: new Date().toISOString(),
+    days: [today],
+  });
+
+  // Once saved, later changes are saved too.
+  useEffect(() => {
+    onId(washId);
+    if (data && findPending(slug, `start:${washId}`)) savePending(slug, item());
+  }, [requestKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const flow = usePinSubmit({
+    requestKey,
+    missing,
+    reload,
+    reopened: resumed !== null,
+    send: (token) =>
+      startWash({ id: washId, reservationId, bayId, serviceId, plateNumber: plate.trim() }, token),
+    onAttempt: () => {
+      setConflict(false);
+      savePending(slug, item());
+    },
+    onSent: (wash, confirmedBy) => {
+      removePending(slug, `start:${washId}`);
+      onStarted(wash, confirmedBy);
+    },
+    onRefused: (status, unanswered) => setConflict(status === 409 && (unanswered || resumed !== null)),
+  });
+  const { busy } = flow;
+
   function edited() {
-    signOut();
-    setRetryKey(null);
-    setMessage(null);
+    flow.edited();
     setConflict(false);
   }
 
-  function toCircles() {
-    signOut();
-    setRetryKey(null);
-    setPicked(null);
-    setMessage(null);
-  }
-
-  function pick(worker: TerminalWorker) {
-    const problem = missing();
-    setMessage(problem);
-    if (!problem) setPicked(worker);
-  }
-
-  // Closing drops the id, so an unanswered send is worth a warning.
+  // The entry stays under "Nije poslato", but the worker must know it may be saved.
   function requestClose() {
-    if (unconfirmed.current) setConfirmClose(true);
+    if (flow.unanswered) setConfirmClose(true);
     else onClose();
   }
-
-  async function send(current: TerminalSession) {
-    setBusy(true);
-    setMessage(null);
-    setConflict(false);
-    try {
-      const wash = await startWash(
-        { id: washId, reservationId: reservation?.id ?? null, bayId, serviceId, plateNumber: plate.trim() },
-        current.token,
-      );
-      signOut();
-      onStarted(wash, current.worker);
-      return;
-    } catch (err) {
-      const status = err instanceof ApiError ? err.status : 0;
-      if (status === 0 || status >= 500) {
-        unconfirmed.current = true;
-        setRetryKey(requestKey);
-        setMessage("Nema veze sa serverom. Podaci su sačuvani.");
-      } else {
-        signOut();
-        setRetryKey(null);
-        if (status === 401) {
-          setMessage("Prijava je istekla. Unesite PIN ponovo.");
-        } else {
-          setMessage((err as ApiError).message);
-          setPicked(null);
-          if (status === 409 && unconfirmed.current) setConflict(true);
-          if (status === 403 || status === 404) reload();
-        }
-      }
-    }
-    setBusy(false);
-  }
-
-  async function submitPin(pin: string) {
-    if (!picked) return;
-    const problem = missing();
-    if (problem) {
-      setMessage(problem);
-      return;
-    }
-    setBusy(true);
-    setMessage(null);
-    let next: TerminalSession | null = null;
-    try {
-      next = await signIn(picked.id, pin);
-    } catch (err) {
-      const status = err instanceof ApiError ? err.status : 0;
-      const body = err instanceof ApiError ? err.data : undefined;
-      if (status === 403 && typeof body?.attemptsLeft === "number") {
-        setMessage(`${(err as ApiError).message} Preostalo pokušaja: ${body.attemptsLeft}.`);
-      } else if (status === 429 && typeof body?.retryAfterSeconds === "number") {
-        const until = Date.now() + body.retryAfterSeconds * 1000;
-        setLocks((current) => ({ ...current, [picked.id]: until }));
-      } else if (status === 0 || status >= 500) {
-        setMessage("Nema veze sa serverom. Unesite PIN ponovo.");
-      } else {
-        setMessage((err as ApiError).message);
-        if (status === 404) {
-          setPicked(null);
-          reload();
-        }
-      }
-    }
-    if (next) await send(next);
-    else setBusy(false);
-  }
-
-  const lockedUntil = picked ? (locks[picked.id] ?? null) : null;
-  const unlock = useCallback(() => {
-    if (!picked) return;
-    setLocks((current) => {
-      const rest = { ...current };
-      delete rest[picked.id];
-      return rest;
-    });
-  }, [picked]);
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && requestClose()}>
@@ -237,7 +179,7 @@ export default function WashEntry({ slug, reservation, onClose, onStarted }: Pro
                 <input
                   id="wash-plate"
                   // Only when there is something to type: the keyboard covers half the tablet.
-                  autoFocus={!reservation?.plateNumber || liveError !== null}
+                  autoFocus={!initialPlate || liveError !== null}
                   value={plate}
                   onChange={(e) => {
                     // Upper case in place, so the cursor stays where it was.
@@ -316,69 +258,22 @@ export default function WashEntry({ slug, reservation, onClose, onStarted }: Pro
             </fieldset>
 
             <section aria-label="Ko pere" className={panel}>
-              {canRetry ? (
-                <div className="space-y-4">
-                  <p role="alert" className="text-xl font-semibold text-[var(--wb-danger)]">
-                    {message ?? "Slanje..."}
-                  </p>
-                  <p className="text-lg">{session.worker.name}</p>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => send(session)}
-                    className="min-h-20 w-full rounded-xl bg-[var(--wb-accent)] text-xl font-semibold text-[var(--wb-on-accent)] disabled:opacity-50"
-                  >
-                    {busy ? "Slanje..." : "Pokušaj ponovo"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={toCircles}
-                    className="min-h-16 w-full rounded-xl border border-[var(--wb-border-strong)] text-lg font-semibold disabled:opacity-50"
-                  >
-                    Drugi radnik
-                  </button>
-                </div>
-              ) : picked ? (
-                <PinPad
-                  key={picked.id}
-                  worker={picked}
-                  message={
-                    lockedUntil !== null
-                      ? "Previše pogrešnih pokušaja. Sačekajte pa pokušajte ponovo."
-                      : message
-                  }
-                  lockedUntil={lockedUntil}
-                  busy={busy}
-                  onLockExpired={unlock}
-                  onBack={toCircles}
-                  onSubmit={submitPin}
-                />
-              ) : (
-                <>
-                  <p className={eyebrow}>Ko pere</p>
-                  {message && (
-                    <p role="alert" className="mb-3 text-lg font-semibold text-[var(--wb-danger)]">
-                      {message}
+              <WorkerStep flow={flow} workers={data.workers} title="Ko pere" prompt="Unesite PIN za početak pranja">
+                {conflict && (
+                  <div className="mb-4 space-y-3">
+                    <p className="text-lg">
+                      Prethodno slanje je možda već zapisano. Proverite kolonu „U toku“ pre novog unosa.
                     </p>
-                  )}
-                  {conflict && (
-                    <div className="mb-4 space-y-3">
-                      <p className="text-lg">
-                        Prethodno slanje je možda već zapisano. Proverite kolonu „U toku“ pre novog unosa.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={onClose}
-                        className="min-h-16 w-full rounded-xl bg-[var(--wb-accent)] text-lg font-semibold text-[var(--wb-on-accent)]"
-                      >
-                        Zatvori i proveri
-                      </button>
-                    </div>
-                  )}
-                  <WorkerCircles workers={data.workers} onPick={pick} />
-                </>
-              )}
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="min-h-16 w-full rounded-xl bg-[var(--wb-accent)] text-lg font-semibold text-[var(--wb-on-accent)]"
+                    >
+                      Zatvori i proveri
+                    </button>
+                  </div>
+                )}
+              </WorkerStep>
             </section>
           </div>
         )}

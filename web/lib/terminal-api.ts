@@ -140,3 +140,40 @@ export async function startWash(payload: StartWashPayload, terminalToken: string
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
 }
+
+
+export interface ChargePayload {
+  paymentMethod: PaymentMethod;
+  priceRsd: number;
+}
+
+export async function completeWash(
+  id: string,
+  payload: ChargePayload & { priceReason: string | null },
+  terminalToken: string,
+): Promise<Wash> {
+  return apiFetch<Wash>(`/washes/${id}/complete`, {
+    method: "POST",
+    body: payload,
+    token: terminalToken,
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+}
+
+export async function correctWash(
+  id: string,
+  payload: ChargePayload & { reason: string },
+  terminalToken: string,
+): Promise<Wash> {
+  return apiFetch<Wash>(`/washes/${id}`, {
+    method: "PATCH",
+    body: payload,
+    token: terminalToken,
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+}
+
+// The account token is enough: no money and no wash is involved.
+export async function markNoShow(id: string): Promise<void> {
+  return apiFetch<void>(`/reservations/${id}/no-show`, { method: "POST" });
+}

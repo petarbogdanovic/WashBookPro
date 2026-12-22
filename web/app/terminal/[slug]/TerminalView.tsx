@@ -3,21 +3,30 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
+import { ApiError } from "@/lib/api";
 import {
   cancelReservation,
+  markNoShow,
   type TerminalReservation,
   type ReservationStatus,
+  type TerminalWorker,
   type Wash,
 } from "@/lib/terminal-api";
 import { logout } from "@/lib/auth";
-import { formatDateSr, formatTimeSr } from "@/lib/date-format";
+import { belgradeDateString, formatDateSr, formatTimeSr } from "@/lib/date-format";
 import CalendarDialog from "./CalendarDialog";
 import CancelDialog from "./CancelDialog";
+import ChargePanel, { type ChargeKind, type ChargeTarget } from "./ChargePanel";
 import ReservationCard, { type DayMode } from "./ReservationCard";
 import NewReservationDialog from "./NewReservationDialog";
+import PendingBar from "./PendingBar";
+import { findPending, pendingKey, removePending, type PendingItem } from "./pending";
 import TerminalHeader from "./TerminalHeader";
 import WashCard from "./WashCard";
 import WashEntry from "./WashEntry";
+import { formatRsd, PAYMENT } from "./money";
+import { hasEntryData, loadEntryData } from "./useEntryData";
+import { usePending } from "./usePending";
 import { useTerminalDay } from "./useTerminalDay";
 
 interface Props {
@@ -34,19 +43,33 @@ const NOTICE_MS = 5_000;
 
 export default function TerminalView({ slug }: Props) {
   const router = useRouter();
-  const { today, date, items, washes, failed, reload, retry, goTo, step } = useTerminalDay();
+  const { today, now, offline, date, items, washes, failed, reload, retry, goTo, step } = useTerminalDay();
   const [newReservationOpen, setNewReservationOpen] = useState(false);
   // The open wash entry; `reservation` is null for a car without one.
-  const [entry, setEntry] = useState<{ reservation: TerminalReservation | null } | null>(null);
-  const [started, setStarted] = useState<Wash | null>(null);
-  // A repeat answered with a wash under another name; stays until closed.
-  const [otherName, setOtherName] = useState<Wash | null>(null);
+  const [entry, setEntry] = useState<{
+    reservation: TerminalReservation | null;
+    resumed: PendingItem | null;
+  } | null>(null);
+  const [entryId, setEntryId] = useState<string | null>(null);
+  const [charge, setCharge] = useState<ChargeTarget | null>(null);
+  const [notice, setNotice] = useState<{ title: string; plate: string; lines: string[] } | null>(null);
+  // A repeat answered with something unexpected; stays until closed.
+  const [warning, setWarning] = useState<{ message: string; plate: string } | null>(null);
+  const [noShowId, setNoShowId] = useState<string | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [toCancelId, setToCancelId] = useState<string | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   // Kept across day changes: the worker must learn that an action did not happen.
   const [actionErrors, setActionErrors] = useState<{ key: number; message: string }[]>([]);
   const errorKey = useRef(0);
+
+  const pending = usePending({
+    slug,
+    today,
+    date,
+    washes,
+    openKey: charge ? `${charge.kind}:${charge.washId}` : entry && entryId ? `start:${entryId}` : null,
+  });
 
   const mode: DayMode = !date || !today || date === today ? "today" : date < today ? "past" : "future";
 
@@ -55,9 +78,12 @@ export default function TerminalView({ slug }: Props) {
     setActionErrors([]);
     try {
       await action();
-    } catch {
+    } catch (err) {
       const when = formatDateSr(new Date(r.startsAt), { weekday: true, timeZone: "Europe/Belgrade" });
-      const message = `${failure}: ${r.customer.name}, ${when} u ${formatTimeSr(r.startsAt)}`;
+      // The server's own explanation, where the caller has no better words.
+      const reason = !failure && err instanceof ApiError && err.status > 0 && err.status < 500 ? err.message : null;
+      const which = `${r.customer.name}, ${when} u ${formatTimeSr(r.startsAt)}`;
+      const message = reason ? `${reason} (${which})` : `${failure || "Greška pri označavanju"}: ${which}`;
       const key = ++errorKey.current;
       setActionErrors((current) => [...current, { key, message }]);
     }
@@ -75,16 +101,92 @@ export default function TerminalView({ slug }: Props) {
     runAction(r, () => cancelReservation(r.id), "Greška pri otkazivanju");
   }
 
+  function handleNoShow(r: TerminalReservation) {
+    setNoShowId(null);
+    runAction(r, () => markNoShow(r.id), "");
+  }
+
   useEffect(() => {
-    if (!started) return;
-    const timer = setTimeout(() => setStarted(null), NOTICE_MS);
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
     return () => clearTimeout(timer);
-  }, [started]);
+  }, [notice]);
+
+  // An unsent start of the same reservation is continued, so it is not sent twice.
+  function openEntry(reservation: TerminalReservation | null, resumed: PendingItem | null) {
+    setNotice(null);
+    setEntryId(resumed?.washId ?? null);
+    setEntry({
+      reservation,
+      resumed:
+        resumed ??
+        pending.items.find(
+          (i) =>
+            i.kind === "start" && reservation && i.reservationId === reservation.id && !pending.conflicts[pendingKey(i)],
+        ) ??
+        null,
+    });
+  }
+
+  function openCharge(kind: ChargeKind, washId: string) {
+    setNotice(null);
+    setCharge({
+      kind,
+      washId,
+      wash: washes?.find((w) => w.id === washId) ?? null,
+      resumed: findPending(slug, `${kind}:${washId}`) ?? null,
+    });
+  }
+
+  function openPending(item: PendingItem) {
+    if (item.kind !== "start") return openCharge(item.kind, item.washId);
+    openEntry(items?.find((r) => r.id === item.reservationId) ?? null, item);
+  }
+
+  function charged(kind: ChargeKind, wash: Wash, confirmedBy: TerminalWorker) {
+    setCharge(null);
+    const by = wash.completedBy;
+    if (kind === "finish" && by && by.id !== confirmedBy.id) {
+      setWarning({ message: `Ova naplata je već zapisana na ime ${by.name}.`, plate: wash.plateNumber });
+    } else {
+      setNotice({
+        title: kind === "finish" ? "Naplaćeno" : "Ispravljeno",
+        plate: wash.plateNumber,
+        lines: [`${formatRsd(wash.priceRsd!)} · ${PAYMENT[wash.paymentMethod!]}`, confirmedBy.name],
+      });
+    }
+    reload();
+  }
+
+  // A repeat is answered with the wash as it is now, which may be voided or charged.
+  function startSent(wash: Wash, confirmedBy: TerminalWorker) {
+    setEntry(null);
+    const plate = wash.plateNumber;
+    if (wash.status === 2) {
+      setWarning({ message: "Pranje je stornirano, unesite novo.", plate });
+    } else if (wash.status === 1) {
+      setWarning({ message: "Pranje je već naplaćeno.", plate });
+    } else if (wash.startedBy.id !== confirmedBy.id) {
+      setWarning({ message: `Ovo pranje je već zapisano na ime ${wash.startedBy.name}.`, plate });
+    } else {
+      setNotice({ title: "Pranje je počelo", plate, lines: [wash.startedBy.name] });
+    }
+    reload();
+  }
+
+  // The lists for an entry or a charge, loaded with the day: they are then at
+  // hand if the connection drops before a panel is opened.
+  useEffect(() => {
+    if (washes && !hasEntryData(slug)) loadEntryData(slug).catch(() => {});
+  }, [slug, washes]);
 
   // Read from the current list: polling may have moved the reservation on.
   const cancelTarget =
     mode === "past" ? undefined : items?.find((r) => r.id === toCancelId && (r.status === 0 || r.status === 1));
   if (toCancelId !== null && !cancelTarget) setToCancelId(null);
+  const noShowTarget =
+    mode === "today" ? items?.find((r) => r.id === noShowId && (r.status === 0 || r.status === 1)) : undefined;
+  if (noShowId !== null && !noShowTarget) setNoShowId(null);
 
   function handleLogout() {
     logout();
@@ -98,11 +200,10 @@ export default function TerminalView({ slug }: Props) {
         reservation={r}
         mode={mode}
         loading={busy.has(r.id)}
-        onStart={(target) => {
-          setStarted(null);
-          setEntry({ reservation: target });
-        }}
+        now={now}
+        onStart={(target) => openEntry(target, null)}
         onCancel={(target) => setToCancelId(target.id)}
+        onNoShow={(target) => setNoShowId(target.id)}
       />
     );
   }
@@ -116,7 +217,20 @@ export default function TerminalView({ slug }: Props) {
 
   function washCard(w: Wash) {
     const customer = items?.find((r) => r.id === w.reservationId)?.customer.name;
-    return <WashCard key={w.id} wash={w} date={date!} customerName={customer} />;
+    // Past days are read-only; a correction is only for money taken today.
+    const finish = mode === "today" && w.status === 0;
+    const correct =
+      mode === "today" && w.status === 1 && w.completedAt !== null && belgradeDateString(new Date(w.completedAt)) === today;
+    return (
+      <WashCard
+        key={w.id}
+        wash={w}
+        date={date!}
+        customerName={customer}
+        onFinish={finish ? () => openCharge("finish", w.id) : undefined}
+        onCorrect={correct ? () => openCharge("correct", w.id) : undefined}
+      />
+    );
   }
 
   return (
@@ -127,16 +241,21 @@ export default function TerminalView({ slug }: Props) {
         onStep={step}
         onToday={() => today && goTo(today)}
         onOpenCalendar={() => setCalendarOpen(true)}
-        onNewWash={() => {
-          setStarted(null);
-          setEntry({ reservation: null });
-        }}
+        onNewWash={() => openEntry(null, null)}
         onNewReservation={() => setNewReservationOpen(true)}
         onLogout={handleLogout}
       />
 
-      {actionErrors.length > 0 && (
+      {(offline || actionErrors.length > 0) && (
         <div className="sticky top-0 z-40 max-h-[50dvh] space-y-2 overflow-y-auto bg-[var(--wb-bg)] px-6 pt-3">
+          {offline && (
+            <p
+              role="alert"
+              className="rounded-xl border-2 border-[var(--wb-danger)] bg-[var(--wb-danger)] px-4 py-3 text-xl font-semibold text-[var(--wb-on-danger)]"
+            >
+              Nema veze sa serverom. Ništa se ne šalje samo, svaki unos se potvrđuje <span className="whitespace-nowrap">PIN-om</span>.
+            </p>
+          )}
           {actionErrors.map(({ key, message }) => (
             <div
               key={key}
@@ -157,6 +276,31 @@ export default function TerminalView({ slug }: Props) {
       )}
 
       <main className="space-y-4 px-6 py-6">
+        <PendingBar
+          items={pending.items}
+          conflicts={pending.conflicts}
+          onOpen={openPending}
+          onRemove={(item) => removePending(slug, pendingKey(item))}
+        />
+
+        {pending.resolved.map(({ key, message }) => (
+          <div
+            key={key}
+            role="status"
+            className="flex items-center gap-3 rounded-xl border-2 border-[var(--wb-success)] bg-[var(--wb-surface)] py-1 pr-1 pl-4"
+          >
+            <p className="min-w-0 flex-1 text-lg font-semibold">{message}</p>
+            <button
+              type="button"
+              onClick={() => pending.dismiss(key)}
+              aria-label="Zatvori poruku"
+              className="flex size-14 shrink-0 items-center justify-center rounded-xl border border-[var(--wb-border-strong)]"
+            >
+              <X className="size-7" />
+            </button>
+          </div>
+        ))}
+
         {mode === "past" && (
           <p className="rounded-xl border-2 border-[var(--wb-warning)] bg-[var(--wb-surface)] px-4 py-3 text-lg font-semibold text-[var(--wb-warning)]">
             Prošli dan, samo pregled
@@ -241,8 +385,20 @@ export default function TerminalView({ slug }: Props) {
       {cancelTarget && (
         <CancelDialog
           reservation={cancelTarget}
+          title="Otkazati rezervaciju?"
+          confirmLabel="Da, otkaži"
           onConfirm={() => handleCancel(cancelTarget)}
           onClose={() => setToCancelId(null)}
+        />
+      )}
+
+      {noShowTarget && (
+        <CancelDialog
+          reservation={noShowTarget}
+          title="Klijent nije došao?"
+          confirmLabel="Da, nije došao"
+          onConfirm={() => handleNoShow(noShowTarget)}
+          onClose={() => setNoShowId(null)}
         />
       )}
 
@@ -258,37 +414,49 @@ export default function TerminalView({ slug }: Props) {
         />
       )}
 
-      {entry && (
+      {entry && today && (
         <WashEntry
           slug={slug}
           reservation={entry.reservation}
+          resumed={entry.resumed}
+          today={today}
+          onId={setEntryId}
           onClose={() => {
             setEntry(null);
             // An unanswered attempt may have been saved.
             reload();
           }}
-          onStarted={(wash, confirmedBy) => {
-            setEntry(null);
-            if (wash.startedBy.id === confirmedBy.id) setStarted(wash);
-            else setOtherName(wash);
-            reload();
-          }}
+          onStarted={startSent}
         />
       )}
 
-      {otherName && (
+      {charge && today && (
+        <ChargePanel
+          {...charge}
+          current={washes?.find((w) => w.id === charge.washId) ?? null}
+          slug={slug}
+          today={today}
+          onClose={() => {
+            setCharge(null);
+            reload();
+          }}
+          onSent={(wash, confirmedBy) => charged(charge.kind, wash, confirmedBy)}
+        />
+      )}
+
+      {warning && (
         <div
           role="alert"
           className="fixed inset-x-4 bottom-6 z-40 mx-auto flex max-w-xl items-center gap-4 rounded-2xl border-2 border-[var(--wb-warning)] bg-[var(--wb-surface)] py-3 pr-3 pl-5"
         >
           <div className="min-w-0 flex-1">
             <p className="text-xl font-semibold text-[var(--wb-warning)]">
-              Ovo pranje je već zapisano na ime {otherName.startedBy.name}.
+              {warning.message}
             </p>
-            <p className="font-mono text-3xl font-semibold break-all">{otherName.plateNumber}</p>
+            <p className="font-mono text-3xl font-semibold break-all">{warning.plate}</p>
           </div>
           <button
-            onClick={() => setOtherName(null)}
+            onClick={() => setWarning(null)}
             aria-label="Zatvori poruku"
             className="flex size-16 shrink-0 items-center justify-center rounded-xl border border-[var(--wb-border-strong)]"
           >
@@ -297,14 +465,22 @@ export default function TerminalView({ slug }: Props) {
         </div>
       )}
 
-      {started && (
-        <div
-          role="status"
-          className="pointer-events-none fixed inset-x-4 bottom-6 z-40 mx-auto max-w-xl rounded-2xl bg-[var(--wb-success)] px-6 py-4 text-center text-[var(--wb-on-success)]"
-        >
-          <p className="text-lg font-semibold">Pranje je počelo</p>
-          <p className="font-mono text-3xl font-semibold break-all">{started.plateNumber}</p>
-          <p className="text-xl">{started.startedBy.name}</p>
+      {notice && (
+        <div role="status" className="fixed inset-x-4 bottom-6 z-40 mx-auto max-w-xl">
+          {/* Takes the tap, so nothing hidden under it is pressed. */}
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="block w-full rounded-2xl bg-[var(--wb-success)] px-6 py-4 text-center text-[var(--wb-on-success)]"
+          >
+            <span className="block text-lg font-semibold">{notice.title}</span>
+            <span className="block font-mono text-3xl font-semibold break-all">{notice.plate}</span>
+            {notice.lines.map((line) => (
+              <span key={line} className="block text-xl">
+                {line}
+              </span>
+            ))}
+          </button>
         </div>
       )}
     </div>

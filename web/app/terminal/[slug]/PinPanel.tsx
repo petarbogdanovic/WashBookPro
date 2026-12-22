@@ -70,6 +70,7 @@ const key =
 
 interface PadProps {
   worker: TerminalWorker;
+  prompt: string;
   message: string | null;
   lockedUntil: number | null;
   busy: boolean;
@@ -79,7 +80,7 @@ interface PadProps {
 }
 
 // The PIN lives only in this component and is gone as soon as it is sent.
-export function PinPad({ worker, message, lockedUntil, busy, onLockExpired, onBack, onSubmit }: PadProps) {
+export function PinPad({ worker, prompt, message, lockedUntil, busy, onLockExpired, onBack, onSubmit }: PadProps) {
   const [pin, setPin] = useState("");
   const disabled = busy || lockedUntil !== null;
 
@@ -114,7 +115,7 @@ export function PinPad({ worker, message, lockedUntil, busy, onLockExpired, onBa
             {message}
           </p>
         ) : (
-          <p className="text-lg text-[var(--wb-muted)]">{busy ? "Provera..." : "Unesite PIN za početak pranja"}</p>
+          <p className="text-lg text-[var(--wb-muted)]">{busy ? "Provera..." : prompt}</p>
         )}
         {lockedUntil !== null && <LockCountdown key={lockedUntil} until={lockedUntil} onExpired={onLockExpired} />}
       </div>

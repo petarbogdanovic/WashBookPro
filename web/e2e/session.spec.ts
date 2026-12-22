@@ -10,10 +10,12 @@ const BAD_TOKEN = "invalid-access-token";
 const CORS = { "access-control-allow-origin": "http://localhost:3000" };
 const DAY = 24 * 60 * 60;
 
-// For the tests that fake the reservation list: the washes load with it, and a
-// real request with a broken token would refresh on its own.
-const fakeWashes = (page: Page) =>
-  page.route("**/washes?date=*", (route) => route.fulfill({ json: [], headers: CORS }));
+// For the tests that fake the reservation list: the washes load with it and the
+// workers right after, and a real request with a broken token would refresh on its own.
+const fakeWashes = async (page: Page) => {
+  await page.route("**/washes?date=*", (route) => route.fulfill({ json: [], headers: CORS }));
+  await page.route("**/terminal/workers", (route) => route.fulfill({ json: [], headers: CORS }));
+};
 
 async function setBadAccessToken(page: Page) {
   await page.evaluate((t) => localStorage.setItem("washbook_access_token", t), BAD_TOKEN);

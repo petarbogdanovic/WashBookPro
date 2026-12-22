@@ -309,7 +309,7 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
 | 7 | Stranica „Radnici“ za vlasnika: dodavanje, PIN, isključivanje. | `frontend-dev` | `playwright test workers` | ✅ |
 | 8 | Terminal, prikaz dana: teme, strelice, kalendar, „Danas“, najmanje 56 px. | `frontend-dev` | `playwright test terminal-day` na 1280×800 i 800×1280, pa `design-reviewer` | ✅ |
 | 9 | Terminal, početak pranja: pločice, krugovi radnika, PIN, odjava posle 2 min. | `frontend-dev` | `playwright test wash-start`: dva radnika zaredom, svako pranje na pravo ime | ✅ |
-| 10 | Terminal, kraj: naplata, ispravka cene, „nije došao“, rad bez interneta (storno nije na terminalu, vidi odluke). | `frontend-dev` | `playwright test wash-finish`, sa prekidom mreže i bez duplikata | |
+| 10 | Terminal, kraj: naplata, ispravka cene, „nije došao“, rad bez interneta (storno nije na terminalu, vidi odluke). | `frontend-dev` | `playwright test wash-finish`, sa prekidom mreže i bez duplikata | ✅ |
 | 11 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | |
 
 **Petrove odluke tokom sprinta (2026-12-22):**
@@ -411,6 +411,20 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
   - Reviewer: jedan važan nalaz (dva testa ne bi primetila curenje) i jedan sitan. Ispravljeno,
     zatim `ODOBRENO`.
   - Otvoreno: S6.
+- **Gate 10 ✅ (2026-12-22):** naplata („Gotovo i naplaćeno“), ispravka današnjeg pranja i „Nije
+  došao“ na terminalu; storna nema. Uneti podaci preživljavaju prekid mreže i osvežavanje stranice
+  (traka „Nije poslato“), šalju se ponovo samo uz PIN i sa istim ID-jem. Ako server već ima
+  drugačiji zapis ili je pranje stornirano, unos ostaje kao upozorenje dok ga radnik ne zatvori.
+  - Hook: `PASS` (`tsc`). Playwright, svih pet grupa: 113/113 u jednom pokretanju, uključujući test na
+    pravom API-ju. Naplata po cenovniku: 7 dodira.
+  - Izmenjeni postojeći testovi: nova dugmad u proverama, a test za ponoć preskače do 23:58 pa kroz
+    ponoć ide otkucaj po otkucaj (17 s → 1 s, provere iste).
+  - Reviewer: četiri važna nalaza u prvom krugu (gubitak ili pogrešan prikaz neposlatih podataka,
+    stara ispravka preko novije) i jedan u drugom (storno); `design-reviewer`: dve važne primedbe.
+    Ispravljeno i pokriveno testovima, zatim oba `ODOBRENO`.
+  - Ograničenja: stranica ne može da se otvori dok web server nije dostupan (nema service worker-a).
+    Podaci se čuvaju od unosa PIN-a, ne tokom kucanja. Dve ispravke istog pranja u razmaku do 30 s:
+    važi poslednja, a obe su u audit logu.
 
 ## Predlozi zadataka za naredne sprintove
 

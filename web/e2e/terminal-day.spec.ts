@@ -62,7 +62,7 @@ const next = (page: Page) => page.getByRole("button", { name: "Sledeći dan" });
 const previous = (page: Page) => page.getByRole("button", { name: "Prethodni dan" });
 const todayButton = (page: Page) => page.getByRole("button", { name: "Danas", exact: true });
 const column = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
-const actions = (page: Page) => page.getByRole("button", { name: /Počni|Završi|Otkaži|Walk-in|Potvrdi|Novo pranje|Zakaži/ });
+const actions = (page: Page) => page.getByRole("button", { name: /Počni|Završi|Otkaži|Walk-in|Potvrdi|Novo pranje|Zakaži|Nije došao|Gotovo|Ispravi/ });
 
 test("columns group the statuses", async ({ page }) => {
   await mockDays(page);
@@ -75,7 +75,10 @@ test("columns group the statuses", async ({ page }) => {
   await expect(column(page, "Otkazano / nije došao")).toContainText("Nije došao");
   // Pending behaves like confirmed, and there is no confirm step.
   await expect(column(page, "Zakazano").getByRole("button", { name: /Počni/ })).toHaveCount(2);
-  await expect(page.getByRole("button", { name: /Potvrdi|nije došao/i })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Potvrdi/i })).toHaveCount(0);
+  // Both scheduled reservations have started by 11:00.
+  await expect(column(page, "Zakazano").getByRole("button", { name: "Nije došao" })).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "Nije došao" })).toHaveCount(2);
 });
 
 test("only a confirmed cancel calls the API, and nothing finishes a wash", async ({ page }) => {
@@ -300,7 +303,7 @@ test("a future day allows only cancelling", async ({ page }) => {
 
   await expect(dateButton(page)).toHaveText(/^sreda/);
   await expect(page.getByRole("button", { name: /Otkaži/ })).toHaveCount(2);
-  await expect(page.getByRole("button", { name: /Počni|Završi|Walk-in|Novo pranje/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Počni|Završi|Walk-in|Novo pranje|Nije došao/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Zakaži" })).toBeVisible();
   await expect(page.getByText("Prošli dan, samo pregled")).toBeHidden();
 });
@@ -463,7 +466,9 @@ test("midnight moves today along, but not a day picked by hand", async ({ page }
   await expect.poll(() => requested.at(-1)).toBe("2026-12-23");
 
   await previous(page).click();
-  await page.clock.runFor(24 * 60 * 60 * 1000);
+  // Jump to just before the next midnight, then cross it tick by tick.
+  await page.clock.fastForward("23:58:00");
+  await page.clock.runFor(130_000);
   await expect(dateButton(page)).toHaveText(/22\. decembar/);
 });
 
