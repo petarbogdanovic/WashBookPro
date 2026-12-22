@@ -307,7 +307,7 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
 | 5 | Ispravke (API): izmena cene, storno, „nije došao“; `PATCH status` ne može da završi pranje; telefonska rezervacija bez obaveznog emaila. | `backend-dev`, `tester` | `~Audit`: svaka izmena ima staru i novu vrednost | |
 | 6 | Izolacija i uloge za sve staff endpointe, stare i nove; kupčev token dobija 403. | `tester` | `~TenantIsolation` i `~Roles` | |
 | 7 | Stranica „Radnici“ za vlasnika: dodavanje, PIN, isključivanje. | `frontend-dev` | `playwright test workers` | |
-| 8 | Terminal, prikaz dana: teme, strelice, kalendar, „Danas“, najmanje 56 px. | `frontend-dev` | `playwright test terminal-day` na 1280×800 i 800×1280, pa `design-reviewer` | |
+| 8 | Terminal, prikaz dana: teme, strelice, kalendar, „Danas“, najmanje 56 px. | `frontend-dev` | `playwright test terminal-day` na 1280×800 i 800×1280, pa `design-reviewer` | ✅ |
 | 9 | Terminal, početak pranja: pločice, krugovi radnika, PIN, odjava posle 2 min. | `frontend-dev` | `playwright test wash-start`: dva radnika zaredom, svako pranje na pravo ime | |
 | 10 | Terminal, kraj: naplata, ispravka cene, storno, rad bez interneta. | `frontend-dev` | `playwright test wash-finish`, sa prekidom mreže i bez duplikata | |
 | 11 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | |
@@ -345,6 +345,17 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
     mogao slučajno da padne). Ispravljeno i pokriveno testom, zatim `ODOBRENO`.
   - Ograničenje: token radnika važi do 15 min i posle promene PIN-a. Isključenog radnika
     proverava Gate 4 pri svakom upisu.
+- **Gate 8 ✅ (2026-12-22, urađen pre Gate 4 jer ne zavisi od njega):** terminal ima strelice,
+  veliki kalendar i „Danas“ u gornjem desnom uglu, svetlu i tamnu temu (pamti se na uređaju)
+  i kolone Zakazano / U toku / Završeno / Otkazano. Prošli dani su samo za pregled, a budući
+  dozvoljavaju samo „Otkaži“, uz potvrdu.
+  - Hook: `PASS` (`tsc`). Playwright `terminal-day` i `session`: 33/33 na Docker web-u; akcije
+    nad rezervacijama su u testovima simulirane.
+  - Reviewer: jedan važan nalaz (greška otkazivanja se gubila pri promeni dana) i tri sitna.
+    Ispravljeno, zatim `ODOBRENO`. `design-reviewer`: jedna važna primedba (nedostajali snimci
+    potvrde otkazivanja) i tri sitne, zatim `ODOBRENO`. Naziv „Walk-in“ menja Gate 9.
+  - Za Gate 5: `DELETE /reservations/{id}` ne sme da otkaže pranje koje je u toku.
+  - Za A3: dashboard vlasnika nema naziv ni boju za status 5 („Nije došao“).
 
 ## Predlozi zadataka za naredne sprintove
 

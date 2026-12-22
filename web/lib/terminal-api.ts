@@ -1,7 +1,7 @@
 import { apiFetch } from "./api";
 
-export type ReservationStatus = 0 | 1 | 2 | 3 | 4;
-// 0=Pending, 1=Confirmed, 2=InProgress, 3=Completed, 4=Cancelled
+export type ReservationStatus = 0 | 1 | 2 | 3 | 4 | 5;
+// 0=Pending, 1=Confirmed, 2=InProgress, 3=Completed, 4=Cancelled, 5=NoShow
 
 export type ReservationCreatedBy = 0 | 1;
 // 0=Customer, 1=Worker

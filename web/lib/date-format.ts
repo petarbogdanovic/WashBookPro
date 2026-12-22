@@ -76,3 +76,38 @@ export function belgradeWallTimeToUtcIso(date: string, time: string): string {
     const secondOffset = belgradeOffsetMs(guess - firstOffset);
     return new Date(guess - secondOffset).toISOString();
 }
+
+// Noon UTC of a "YYYY-MM-DD" Belgrade calendar day; safe to format with the
+// Belgrade zone and to pass to shiftBelgradeDate.
+export function belgradeNoon(date: string): Date {
+    const [y, m, d] = date.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, d, 12));
+}
+
+// Calendar widgets (react-day-picker) work with viewer-local Date objects that
+// stand for a calendar day, not for an instant. These convert without a zone shift.
+export function toCalendarDate(date: string): Date {
+    const [y, m, d] = date.split("-").map(Number);
+    return new Date(y, m - 1, d, 12);
+}
+
+export function fromCalendarDate(date: Date): string {
+    const m = String(date.getMonth() + 1).padStart(2, "0");
+    const d = String(date.getDate()).padStart(2, "0");
+    return `${date.getFullYear()}-${m}-${d}`;
+}
+
+// "decembar 2026." for a calendar date.
+export function formatMonthYearSr(date: Date): string {
+    return date.toLocaleDateString("sr-Latn-RS", { month: "long", year: "numeric" });
+}
+
+// "pon" for a calendar date.
+export function formatWeekdayShortSr(date: Date): string {
+    return date.toLocaleDateString("sr-Latn-RS", { weekday: "short" });
+}
+
+// "ponedeljak" for a calendar date.
+export function formatWeekdayLongSr(date: Date): string {
+    return date.toLocaleDateString("sr-Latn-RS", { weekday: "long" });
+}

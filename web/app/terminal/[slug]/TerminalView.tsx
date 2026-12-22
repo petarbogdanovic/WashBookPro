@@ -1,193 +1,227 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
-import { getReservations, updateReservationStatus, cancelReservation, type TerminalReservation, type ReservationStatus } from "@/lib/terminal-api";
-import { getAccessToken, getRefreshToken, logout } from "@/lib/auth";
-import { belgradeDateString } from "@/lib/date-format";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import ReservationCard from "./ReservationCard";
+import { X } from "lucide-react";
+import {
+  updateReservationStatus,
+  cancelReservation,
+  type TerminalReservation,
+  type ReservationStatus,
+} from "@/lib/terminal-api";
+import { logout } from "@/lib/auth";
+import { formatDateSr, formatTimeSr } from "@/lib/date-format";
+import CalendarDialog from "./CalendarDialog";
+import CancelDialog from "./CancelDialog";
+import ReservationCard, { type DayMode } from "./ReservationCard";
+import TerminalHeader from "./TerminalHeader";
 import WalkInDialog from "./WalkInDialog";
+import { useTerminalDay } from "./useTerminalDay";
 
 interface Props {
   slug: string;
 }
 
-const STATUS_LABELS: Record<number, string> = {
-  0: "Na čekanju",
-  1: "Potvrđeno",
-  2: "U toku",
-  3: "Završeno",
-  4: "Otkazano",
-};
-
-const STATUS_ORDER = [0, 1, 2, 3, 4];
+const COLUMNS: { label: string; statuses: ReservationStatus[] }[] = [
+  { label: "Zakazano", statuses: [0, 1] },
+  { label: "U toku", statuses: [2] },
+  { label: "Završeno", statuses: [3] },
+];
 
 export default function TerminalView({ slug }: Props) {
   const router = useRouter();
-  const [reservations, setReservations] = useState<TerminalReservation[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { today, date, items, failed, reload, retry, goTo, step } = useTerminalDay();
   const [walkInOpen, setWalkInOpen] = useState(false);
-  const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [toCancelId, setToCancelId] = useState<string | null>(null);
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  // Kept across day changes: the worker must learn that an action did not happen.
+  const [actionErrors, setActionErrors] = useState<{ key: number; message: string }[]>([]);
+  const errorKey = useRef(0);
 
-  const today = belgradeDateString(new Date());
+  const mode: DayMode = !date || !today || date === today ? "today" : date < today ? "past" : "future";
 
-  const fetchReservations = useCallback(async () => {
-    // A missing access token alone is fine: apiFetch renews it.
-    if (!getAccessToken() && !getRefreshToken()) {
-      logout();
-      router.replace("/login");
-      return;
-    }
+  async function runAction(r: TerminalReservation, action: () => Promise<void>, failure: string) {
+    setBusy((current) => new Set(current).add(r.id));
+    setActionErrors([]);
     try {
-      const data = await getReservations(today);
-      setReservations(data);
-      setError(null);
+      await action();
     } catch {
-      setError("Greška pri učitavanju rezervacija.");
-    } finally {
-      setLoading(false);
+      const when = formatDateSr(new Date(r.startsAt), { weekday: true, timeZone: "Europe/Belgrade" });
+      const message = `${failure}: ${r.customer.name}, ${when} u ${formatTimeSr(r.startsAt)}`;
+      const key = ++errorKey.current;
+      setActionErrors((current) => [...current, { key, message }]);
     }
-  }, [today, router]);
-
-  useEffect(() => {
-    fetchReservations();
-    const interval = setInterval(fetchReservations, 30000);
-    return () => clearInterval(interval);
-  }, [fetchReservations]);
-
-  async function handleStatusChange(id: string, status: ReservationStatus) {
-    setActionLoading(id);
-    try {
-      await updateReservationStatus(id, status);
-      await fetchReservations();
-    } catch {
-      setError("Greška pri promeni statusa.");
-    } finally {
-      setActionLoading(null);
-    }
+    // Also after a failure: the reservation may have changed elsewhere.
+    await reload();
+    setBusy((current) => {
+      const next = new Set(current);
+      next.delete(r.id);
+      return next;
+    });
   }
 
-  async function handleCancel(id: string) {
-    setActionLoading(id);
-    try {
-      await cancelReservation(id);
-      await fetchReservations();
-    } catch {
-      setError("Greška pri otkazivanju.");
-    } finally {
-      setActionLoading(null);
-    }
+  function handleStatusChange(id: string, status: ReservationStatus) {
+    const r = items?.find((item) => item.id === id);
+    if (r) runAction(r, () => updateReservationStatus(id, status), "Greška pri promeni statusa");
   }
+
+  function handleCancel(r: TerminalReservation) {
+    setToCancelId(null);
+    runAction(r, () => cancelReservation(r.id), "Greška pri otkazivanju");
+  }
+
+  // Read from the current list: polling may have moved the reservation on.
+  const cancelTarget =
+    mode === "past" ? undefined : items?.find((r) => r.id === toCancelId && (r.status === 0 || r.status === 1));
+  if (toCancelId !== null && !cancelTarget) setToCancelId(null);
 
   function handleLogout() {
     logout();
     router.push("/login");
   }
 
-  const activeReservations = reservations.filter(r => r.status !== 3 && r.status !== 4);
-  const doneReservations = reservations.filter(r => r.status === 3 || r.status === 4);
+  function card(r: TerminalReservation) {
+    return (
+      <ReservationCard
+        key={r.id}
+        reservation={r}
+        mode={mode}
+        loading={busy.has(r.id)}
+        onStatusChange={handleStatusChange}
+        onCancel={(target) => setToCancelId(target.id)}
+      />
+    );
+  }
 
-  const grouped = [0, 1, 2].map(status => ({
-    status,
-    label: STATUS_LABELS[status],
-    items: activeReservations.filter(r => r.status === status),
-  }));
+  const dropped = items?.filter((r) => r.status === 4 || r.status === 5) ?? [];
 
   return (
-    <div className="min-h-screen bg-gray-950 text-white">
-      {/* Header */}
-      <div className="bg-gray-900 border-b border-gray-800 px-6 py-4 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Terminal</h1>
-          <p className="text-gray-400 text-sm mt-0.5">
-            {new Date().toLocaleDateString("sr-Latn-RS", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Belgrade" })}
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => setWalkInOpen(true)}
-            className="bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-semibold px-5 py-3 rounded-xl text-base transition-colors"
-          >
-            + Walk-in
-          </button>
-          <button
-            onClick={handleLogout}
-            className="bg-gray-800 hover:bg-gray-700 text-gray-300 font-medium px-4 py-3 rounded-xl text-sm transition-colors"
-          >
-            Odjavi se
-          </button>
-        </div>
-      </div>
+    <div className="min-h-screen bg-[var(--wb-bg)] text-[var(--wb-fg)]">
+      <TerminalHeader
+        date={date}
+        today={today}
+        onStep={step}
+        onToday={() => today && goTo(today)}
+        onOpenCalendar={() => setCalendarOpen(true)}
+        onWalkIn={() => setWalkInOpen(true)}
+        onLogout={handleLogout}
+      />
 
-      <div className="px-6 py-6">
-        {error && (
-          <div className="bg-red-900/50 border border-red-700 text-red-300 rounded-xl px-4 py-3 mb-6 text-sm">
-            {error}
-          </div>
-        )}
-
-        {loading ? (
-          <div className="flex items-center justify-center h-64 text-gray-500 text-lg">
-            Učitavanje...
-          </div>
-        ) : (
-          <>
-            {/* Aktivne rezervacije po statusu */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {grouped.map(({ status, label, items }) => (
-                <div key={status}>
-                  <div className="flex items-center gap-2 mb-4">
-                    <span className="text-sm font-semibold text-gray-400 uppercase tracking-wider">{label}</span>
-                    <span className="bg-gray-800 text-gray-300 text-xs font-bold px-2 py-0.5 rounded-full">{items.length}</span>
-                  </div>
-                  <div className="flex flex-col gap-4">
-                    {items.length === 0 ? (
-                      <div className="border border-dashed border-gray-800 rounded-2xl h-24 flex items-center justify-center text-gray-600 text-sm">
-                        Nema rezervacija
-                      </div>
-                    ) : (
-                      items.map(r => (
-                        <ReservationCard
-                          key={r.id}
-                          reservation={r}
-                          loading={actionLoading === r.id}
-                          onStatusChange={handleStatusChange}
-                          onCancel={handleCancel}
-                        />
-                      ))
-                    )}
-                  </div>
-                </div>
-              ))}
+      {actionErrors.length > 0 && (
+        <div className="sticky top-0 z-40 max-h-[50dvh] space-y-2 overflow-y-auto bg-[var(--wb-bg)] px-6 pt-3">
+          {actionErrors.map(({ key, message }) => (
+            <div
+              key={key}
+              role="alert"
+              className="flex items-center gap-3 rounded-xl border-2 border-[var(--wb-danger)] bg-[var(--wb-surface)] py-1 pr-1 pl-4"
+            >
+              <p className="min-w-0 flex-1 text-lg font-semibold text-[var(--wb-danger)]">{message}</p>
+              <button
+                onClick={() => setActionErrors((current) => current.filter((e) => e.key !== key))}
+                aria-label="Zatvori poruku"
+                className="flex size-14 shrink-0 items-center justify-center rounded-xl border border-[var(--wb-border-strong)]"
+              >
+                <X className="size-7" />
+              </button>
             </div>
+          ))}
+        </div>
+      )}
 
-            {/* Završene i otkazane */}
-            {doneReservations.length > 0 && (
-              <div className="mt-10">
-                <p className="text-sm font-semibold text-gray-600 uppercase tracking-wider mb-4">Završeno / Otkazano</p>
-                <div className="flex flex-col gap-3">
-                  {doneReservations.map(r => (
-                    <ReservationCard
-                      key={r.id}
-                      reservation={r}
-                      loading={actionLoading === r.id}
-                      onStatusChange={handleStatusChange}
-                      onCancel={handleCancel}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-          </>
+      <main className="space-y-4 px-6 py-6">
+        {mode === "past" && (
+          <p className="rounded-xl border-2 border-[var(--wb-warning)] bg-[var(--wb-surface)] px-4 py-3 text-lg font-semibold text-[var(--wb-warning)]">
+            Prošli dan, samo pregled
+          </p>
         )}
-      </div>
+
+        {failed && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-[var(--wb-danger)] bg-[var(--wb-surface)] px-4 py-3"
+          >
+            <p className="text-lg text-[var(--wb-danger)]">Greška pri učitavanju rezervacija.</p>
+            <button
+              onClick={retry}
+              className="min-h-14 rounded-xl bg-[var(--wb-accent)] px-6 text-lg font-semibold text-[var(--wb-on-accent)]"
+            >
+              Pokušaj ponovo
+            </button>
+          </div>
+        )}
+
+        {items === null ? (
+          !failed && (
+            <p className="flex h-64 items-center justify-center text-xl text-[var(--wb-muted)]">Učitavanje...</p>
+          )
+        ) : (
+          <div data-testid="day-content">
+            {items.length === 0 ? (
+              <p className="flex h-64 items-center justify-center rounded-2xl border border-dashed border-[var(--wb-border-strong)] text-xl text-[var(--wb-muted)]">
+                Nema rezervacija za ovaj dan
+              </p>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-3">
+                  {COLUMNS.map(({ label, statuses }) => {
+                    const column = items.filter((r) => statuses.includes(r.status));
+                    return (
+                      <section key={label} aria-label={label} className="min-w-0 space-y-3">
+                        <h2 className="flex items-center gap-2 font-mono text-base font-semibold uppercase tracking-widest text-[var(--wb-muted)]">
+                          {label}
+                          <span className="rounded-full border border-[var(--wb-border-strong)] px-2.5">
+                            {column.length}
+                          </span>
+                        </h2>
+                        {column.map(card)}
+                      </section>
+                    );
+                  })}
+                </div>
+
+                {dropped.length > 0 && (
+                  <section aria-label="Otkazano / nije došao" className="mt-8 space-y-3">
+                    <h2 className="font-mono text-base uppercase tracking-widest text-[var(--wb-muted)]">
+                      Otkazano / nije došao
+                    </h2>
+                    <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-3">{dropped.map(card)}</div>
+                  </section>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </main>
+
+      {calendarOpen && date && today && (
+        <CalendarDialog
+          date={date}
+          today={today}
+          onPick={(picked) => {
+            setCalendarOpen(false);
+            goTo(picked);
+          }}
+          onClose={() => setCalendarOpen(false)}
+        />
+      )}
+
+      {cancelTarget && (
+        <CancelDialog
+          reservation={cancelTarget}
+          onConfirm={() => handleCancel(cancelTarget)}
+          onClose={() => setToCancelId(null)}
+        />
+      )}
 
       {walkInOpen && (
         <WalkInDialog
           slug={slug}
           onClose={() => setWalkInOpen(false)}
-          onSuccess={() => { setWalkInOpen(false); fetchReservations(); }}
+          onSuccess={() => {
+            setWalkInOpen(false);
+            reload();
+          }}
         />
       )}
     </div>

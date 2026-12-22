@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import TerminalView from "./TerminalView";
+import ThemeScript from "./ThemeScript";
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -16,5 +17,10 @@ export default async function TerminalPage({ params }: Props) {
     redirect(`/login?from=/terminal/${slug}`);
   }
 
-  return <TerminalView slug={slug} />;
+  return (
+    <>
+      <ThemeScript />
+      <TerminalView slug={slug} />
+    </>
+  );
 }

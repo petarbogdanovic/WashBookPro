@@ -34,7 +34,7 @@ const tokens = (page: Page) =>
   }));
 
 async function expectDayLoaded(page: Page) {
-  await expect(page.getByText("Na čekanju")).toBeVisible();
+  await expect(page.getByTestId("day-content")).toBeVisible();
   await expect(page.getByText("Učitavanje...")).toBeHidden();
   await expect(page.getByText(/Greška/)).toHaveCount(0);
   await expect(page).toHaveURL(TERMINAL);

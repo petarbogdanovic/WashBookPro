@@ -91,18 +91,18 @@ export default function WalkInDialog({ slug, onClose, onSuccess }: Props) {
   }
 
   return (
-    <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
-      <div className="bg-gray-900 border border-gray-700 rounded-2xl w-full max-w-lg">
+    <div className="fixed inset-0 bg-[var(--wb-overlay)] z-50 flex items-center justify-center p-4">
+      <div className="max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl border border-[var(--wb-border)] bg-[var(--wb-surface)] text-[var(--wb-fg)]">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-800">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--wb-border)]">
           <h2 className="text-xl font-bold">Walk-in rezervacija</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-white text-2xl leading-none">×</button>
+          <button onClick={onClose} aria-label="Zatvori" className="size-14 text-3xl leading-none text-[var(--wb-muted)]">×</button>
         </div>
 
         {/* Body */}
         <div className="px-6 py-5 space-y-4">
           {error && (
-            <div className="bg-red-900/50 border border-red-700 text-red-300 rounded-xl px-4 py-3 text-sm">
+            <div className="rounded-xl border-2 border-[var(--wb-danger)] px-4 py-3 text-base text-[var(--wb-danger)]">
               {error}
             </div>
           )}
@@ -167,12 +167,12 @@ export default function WalkInDialog({ slug, onClose, onSuccess }: Props) {
         </div>
 
         {/* Footer */}
-        <div className="flex gap-3 px-6 py-4 border-t border-gray-800">
-          <button onClick={onClose} className="flex-1 bg-gray-800 hover:bg-gray-700 text-gray-300 font-semibold py-3 rounded-xl transition-colors">
+        <div className="flex gap-3 px-6 py-4 border-t border-[var(--wb-border)]">
+          <button onClick={onClose} className="min-h-14 flex-1 rounded-xl border border-[var(--wb-border-strong)] py-3 text-base font-semibold text-[var(--wb-fg)]">
             Otkaži
           </button>
           <button onClick={handleSubmit} disabled={loading}
-            className="flex-1 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-semibold py-3 rounded-xl transition-colors">
+            className="min-h-14 flex-1 rounded-xl bg-[var(--wb-accent)] py-3 text-base font-semibold text-[var(--wb-on-accent)] disabled:opacity-50">
             {loading ? "Kreiranje..." : "Kreiraj rezervaciju"}
           </button>
         </div>
@@ -184,7 +184,7 @@ export default function WalkInDialog({ slug, onClose, onSuccess }: Props) {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <label className="block text-sm font-medium text-gray-400 mb-1.5">{label}</label>
+      <label className="block text-base font-medium text-[var(--wb-muted)] mb-1.5">{label}</label>
       {children}
     </div>
   );

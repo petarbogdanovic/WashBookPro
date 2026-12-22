@@ -20,6 +20,8 @@ export default function RootLayout({
   return (
     <html
       lang="sr"
+      // The terminal theme script sets an attribute here before hydration.
+      suppressHydrationWarning
       className={cn(
         "h-full antialiased",
         GeistSans.variable,
