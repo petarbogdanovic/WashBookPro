@@ -41,6 +41,7 @@ public class WorkersController(AppDbContext db, ITenantContext tenantContext, Ti
         if (!WorkerPin.IsValid(req.Pin)) return BadRequest(new { error = WorkerPin.FormatError });
 
         await using var transaction = await BeginNameChangeAsync(tenantId);
+        if (transaction is null) return Unauthorized();
         if (await IsNameTakenAsync(name, exceptId: null))
             return Conflict(new { error = DuplicateNameError });
 
@@ -70,6 +71,7 @@ public class WorkersController(AppDbContext db, ITenantContext tenantContext, Ti
         if (name is not null && !IsValidName(name)) return BadRequest(new { error = NameError });
 
         await using var transaction = await BeginNameChangeAsync(tenantId);
+        if (transaction is null) return Unauthorized();
         var worker = await db.Workers.FirstOrDefaultAsync(w => w.Id == id && w.TenantId == tenantId);
         if (worker is null) return NotFound();
 
@@ -110,12 +112,17 @@ public class WorkersController(AppDbContext db, ITenantContext tenantContext, Ti
     // Serializes name checks and writes per tenant, so two parallel requests cannot
     // both pass the duplicate check. NO KEY UPDATE does not block inserts that only
     // reference the tenant through a foreign key.
-    private async Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction> BeginNameChangeAsync(Guid tenantId)
+    // Null when the token's tenant does not exist: there is no row to lock.
+    private async Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction?> BeginNameChangeAsync(Guid tenantId)
     {
         var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"""SELECT 1 FROM "Tenants" WHERE "Id" = {tenantId} FOR NO KEY UPDATE""");
-        return transaction;
+        var locked = await db.Database
+            .SqlQuery<Guid>($"""SELECT "Id" AS "Value" FROM "Tenants" WHERE "Id" = {tenantId} FOR NO KEY UPDATE""")
+            .ToListAsync();
+        if (locked.Count > 0) return transaction;
+
+        await transaction.DisposeAsync();
+        return null;
     }
 
     private Task<bool> IsNameTakenAsync(string name, Guid? exceptId) =>

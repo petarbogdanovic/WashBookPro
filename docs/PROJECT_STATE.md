@@ -305,7 +305,7 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
 | 3 | `Worker` i PIN (API): upravljanje samo za vlasnika, `POST /terminal/session`. | `backend-dev`, `tester` | `~WorkerPin`: pogrešan PIN 403 (ne 401, jer web na 401 ponavlja zahtev i broji grešku dvaput), zaključavanje posle 5, tuđi radnik 404, PIN se ne vraća | ✅ |
 | 4 | `Wash` i `AuditLog` (API): početak i kraj pranja, ista transakcija, bez duplikata. | `backend-dev`, `tester` | `~WashTests` i `~WashAuditTests`, pa pravi HTTP na `localhost:8080` | ✅ |
 | 5 | Ispravke (API): izmena cene, storno, „nije došao“; `PATCH status` ne može da završi pranje; telefonska rezervacija bez obaveznog emaila. | `backend-dev`, `tester` | `~Audit`: svaka izmena ima staru i novu vrednost | ✅ |
-| 6 | Izolacija i uloge za sve staff endpointe, stare i nove; kupčev token dobija 403. | `tester` | `~TenantIsolation` i `~Roles` | |
+| 6 | Izolacija i uloge za sve staff endpointe, stare i nove; kupčev token dobija 403. | `tester` | `~TenantIsolation` i `~Roles` | ✅ |
 | 7 | Stranica „Radnici“ za vlasnika: dodavanje, PIN, isključivanje. | `frontend-dev` | `playwright test workers` | ✅ |
 | 8 | Terminal, prikaz dana: teme, strelice, kalendar, „Danas“, najmanje 56 px. | `frontend-dev` | `playwright test terminal-day` na 1280×800 i 800×1280, pa `design-reviewer` | ✅ |
 | 9 | Terminal, početak pranja: pločice, krugovi radnika, PIN, odjava posle 2 min. | `frontend-dev` | `playwright test wash-start`: dva radnika zaredom, svako pranje na pravo ime | ✅ |
@@ -402,6 +402,15 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
     jer je stari zahtev sada zabranjen.
   - Reviewer: jedan važan nalaz (ispravka načina plaćanja brisala je razlog popusta). Ispravljeno i
     pokriveno testom, zatim `ODOBRENO`.
+- **Gate 6 ✅ (2026-12-22):** testovi izolacije i uloga za sve endpointe. Spisak endpointa se uzima iz
+  pokrenute aplikacije i test pada ako nov endpoint nema određene uloge. Kupčev token dobija 403 na
+  svim staff endpointima. Curenje između tenanta nije nađeno.
+  - Hook: `PASS`, 455/455 (264 + 191). Testovi padaju na simulirano curenje (22 slučaja).
+  - Nađena i ispravljena jedna greška: `POST /workers` sa tokenom nepostojećeg tenanta vraćao je
+    500, a sada `POST` i `PATCH /workers` vraćaju 401.
+  - Reviewer: jedan važan nalaz (dva testa ne bi primetila curenje) i jedan sitan. Ispravljeno,
+    zatim `ODOBRENO`.
+  - Otvoreno: S6.
 
 ## Predlozi zadataka za naredne sprintove
 
@@ -462,7 +471,10 @@ Referentni obrazac: booking flow (`web/app/book/[slug]/CategoryStep.tsx:61-63`, 
   cenu. Usluga skuplja od 1.000.000 RSD ne može da se naplati, a od 100.000.000 početak pranja
   vraća 500. Predlog: rešiti u A3, uz podešavanja perionice.
 - **S5, tablica iz online rezervacije se ne proverava** (A2 Gate 4): može da bude ćirilična, a
-  pranje prima samo latinicu. Terminal mora da ponudi ispravku tablice (A2 Gate 9).
+  pranje prima samo latinicu. Terminal nudi ispravku tablice (rešeno u A2 Gate 9); sama javna
+  rezervacija i dalje ne proverava tablicu.
+- **S6, `Bays` i `Services` nemaju strani ključ na `Tenants`** (A2 Gate 6): ista porodica kao T8. Token
+  nepostojećeg tenanta mogao bi da upiše red bez vlasnika. Nije curenje. Predlog: rešiti uz T8.
 - Walk-in UI (`WalkInDialog`) ignoriše `emailSent` iz odgovora (iz P2).
 - Panel "Pregled rezervacije" na booking flow-u prikazuje `undefined · …` u redu
   "Kategorija" (viđeno u P2, nije dijagnostikovano).
