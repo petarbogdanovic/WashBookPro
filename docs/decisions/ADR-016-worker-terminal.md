@@ -1,7 +1,8 @@
 # ADR-016: Worker terminal arhitektura
 
 ## Status
-Prihvaćeno
+Prihvaćeno, dopunjeno ADR-032 (unos pranja umesto walk-in rezervacije, PIN radnika,
+svetla i tamna tema)
 
 ## Kontekst
 Potreban je interfejs za radnike autopraone koji omogućava upravljanje

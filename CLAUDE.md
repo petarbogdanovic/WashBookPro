@@ -88,7 +88,8 @@ Claude Code is both planner and implementer. Petar approves every step.
    and the verification output. Wait for approval.
 3. **Commits.** Never commit without Petar's approval. Conventional Commits
    format, no AI attribution (no "Co-Authored-By", no "Generated with").
-4. **No push** to GitHub without explicit approval.
+4. **No push** to GitHub without explicit approval. Exception: `sprint/*` branches
+   (see "Orchestration").
 5. **Stop when done.** After finishing the assigned task, stop. Do not start
    the next task unprompted.
 6. **Push back.** If a request conflicts with a locked decision below, or an
@@ -131,6 +132,11 @@ These exist because earlier agent sessions failed in exactly these ways.
 
 - `CreateReservationAsync` intentionally carries no buffer — the availability
   algorithm is the sole buffer enforcer.
+- `Wash` is the record of a real wash (price, payment, worker); `Reservation` is only the
+  planned slot. A wash is never deleted, only voided with a reason, and every change writes
+  an `AuditLog` row in the same transaction. The worker comes from the PIN token, never from
+  the request body (ADR-032).
+- Online reservations are `Confirmed` immediately (ADR-032).
 - `JsonStringEnumConverter` is NOT registered — `ReservationCreatedBy` and
   `ReservationStatus` serialize as integers.
 - `customer-auth.ts` is only for the booking flow; `auth.ts` only for
@@ -220,12 +226,12 @@ Do not build deferred features without explicit approval.
 | Phase | Period              | Description                                                        |
 | ----- | ------------------- | ------------------------------------------------------------------ |
 | 0.x   | done                | Foundation (repo, backend, auth, web, mobile skeleton, Docker) ✓   |
-| A     | Nov 10 – Dec 31 '26 | Pilot-ready: critical fixes, worker terminal (PIN), owner daily    |
+| A     | Nov 10 – Jan 10 '27 | Pilot-ready: critical fixes, worker terminal (PIN), owner daily    |
 |       |                     | report vs cash, audit log, Sentry/Serilog/Seq, prod + backups      |
-| B0    | Jan 4 – 15 '27      | Dry run (simulated work day)                                       |
-| B1    | Jan 18 – Feb 7 '27  | Pilot at one location, app only                                    |
-| B2    | Feb 8 – Mar 14 '27  | Pilot + passive ANPR camera (logging only, no UI)                  |
-| C     | Mar 15 – Apr 30 '27 | ANPR integration: plate-to-wash matching, owner alerts             |
+| B0    | Jan 11 – 17 '27     | Dry run (simulated work day)                                       |
+| B1    | Jan 25 – Feb 14 '27 | Pilot at one location, app only (earliest; needs an open wash)     |
+| B2    | Feb 15 – Mar 21 '27 | Pilot + passive ANPR camera (logging only, no UI)                  |
+| C     | Mar 22 – May 7 '27  | ANPR integration: plate-to-wash matching, owner alerts             |
 | D     | May – Aug '27       | First customers: 5 active washes, 2–3 paying                       |
 | E     | Sep '27+            | Growth; deferred features return only when their trigger is met    |
 
@@ -240,7 +246,7 @@ Production domain: `washbook.tech` (`app.` for web, `api.` for API).
 These rules apply only when Petar explicitly starts a sprint or the pilot. Otherwise
 work as a normal session under the Working Model rules.
 
-Approved by Petar on 2026-11-12. The main session is the **orchestrator**; the
+Approved by Petar on 2026-11-12, extended on 2026-12-22. The main session is the **orchestrator**; the
 subagents in `.claude/agents/` do the work. Subagents read this file too: for them only
 "Hard stops" and "Never" apply, plus their own agent file.
 
@@ -260,19 +266,28 @@ subagents in `.claude/agents/` do the work. Subagents read this file too: for th
 - Inside an approved sprint, this section replaces Working Model rules 2 and 3. The
   orchestrator works gate by gate on its own and does not stop after each gate. It
   stops at the end of the sprint or on a hard stop.
+- **Sprints A2, A3 and A4 are approved to run back to back** (Petar, 2026-12-22). After a
+  sprint, report it, open its PR and continue with the next one. Only hard stops interrupt.
 
 ### Branch and commits
 
-- Work on the branch `sprint/<id>` (e.g. `sprint/A1`), created from `main`. Never on `main`.
+- Work on the branch `sprint/<id>` (e.g. `sprint/A1`), created from `main`, or from the
+  previous sprint branch while its PR is still open. Never on `main`.
 - After a gate passes, the orchestrator makes exactly one commit, with the message
   `Gate <N>: <short description>` and no AI attribution.
-- Subagents never commit. `git push` is forbidden.
+- Subagents never commit or push.
+- The orchestrator may push only `sprint/*` branches, without force, and open a PR to `main`
+  so that CI runs. Petar merges every PR (merge commit, not squash).
+- Approved web packages: `@playwright/test`, `qrcode`, `@types/qrcode`. The orchestrator
+  installs them.
 
 ### Delegation
 
 - The orchestrator does not write production or test code. It delegates:
   `backend-dev` (`backend/`), `frontend-dev` (`web/`), `tester` (`backend/tests/`),
-  and `reviewer` (read-only).
+  and the read-only `reviewer`, `security-reviewer` and `design-reviewer`.
+- `design-reviewer` runs after gates that change screens. `security-reviewer` runs at the end
+  of every sprint and before production. No open `kritično` or `važno` finding may remain.
 - The orchestrator edits only `docs/PROJECT_STATE.md`.
 - Subagents start cold. Each brief is self-contained: goal, gate id, files or areas,
   acceptance criteria, gate command, and constraints from this file.
@@ -287,8 +302,8 @@ subagents in `.claude/agents/` do the work. Subagents read this file too: for th
   settle a reviewer finding or two conflicting reports.
 - Subagents report briefly: changed files, what changed (one line each), and the result
   of the build/test commands (exit code, counts). No code dumps.
-- Models: the orchestrator runs on opus, `reviewer` on opus, `backend-dev`,
-  `frontend-dev` and `tester` on sonnet (set in each agent file).
+- Models: the orchestrator, `reviewer` and `security-reviewer` run on opus; `backend-dev`,
+  `frontend-dev`, `tester` and `design-reviewer` on sonnet (set in each agent file).
 
 ### Gate loop
 
@@ -310,9 +325,9 @@ subagents in `.claude/agents/` do the work. Subagents read this file too: for th
 
 ### End of sprint
 
-Stop and report to Petar (in Serbian): gates with commit hashes, test counts, reviewer
-findings, open issues, and a proposed `PROJECT_STATE.md` update for the next step. Do
-not start the next sprint.
+Report to Petar (in Serbian): gates with commit hashes, test counts, reviewer
+findings, open issues, and a proposed `PROJECT_STATE.md` update for the next step. Stop
+there, unless the next sprint is already approved.
 
 ### Hard stops (stop mid-sprint, describe the problem, wait for Petar)
 
@@ -322,7 +337,7 @@ not start the next sprint.
 - An existing test would have to be deleted, skipped or weakened.
 - The same problem is not solved after 3 attempts (hook result `FAIL-3X`, or the same
   reviewer finding three times).
-- A new package is needed (`pnpm add`, `dotnet add package`).
+- A new package is needed that is not on the approved list above.
 - The gate hook reports `ALERT` or `ENV` (e.g. Docker not running).
 
 ### Never

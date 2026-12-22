@@ -1,7 +1,8 @@
 # ADR-014: Mašina stanja rezervacije
 
 **Datum:** 2026-04-23
-**Status:** Prihvaćeno
+**Status:** Prihvaćeno, dopunjeno ADR-032 (online rezervacija je odmah `Confirmed`,
+nov status `NoShow`, `InProgress` i `Completed` se postavljaju samo kroz pranje)
 
 ## Kontekst
 

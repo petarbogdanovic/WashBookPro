@@ -1,6 +1,6 @@
 # WashBook — Plan razvoja i roadmap
 
-**Verzija:** 1.0 · **Datum:** 9. novembar 2026 · **Status:** usvojeno
+**Verzija:** 1.1 · **Datum:** 9. novembar 2026, izmenjeno 22. decembra 2026 · **Status:** usvojeno
 **Prateći dokument:** `WashBook-Plan-testiranja.md`
 
 ---
@@ -10,6 +10,8 @@
 WashBook je pokušavao da bude četiri stvari odjednom: marketplace za vozače, SaaS za perionice, B2B portal za flote i ANPR sistem protiv krađe. Rezultat je bio preveliki obim, gomilanje tehničkog duga i nejasan prioritet.
 
 Ovaj plan sužava fokus na **jednu stvar za narednih 12 meseci** i zamenjuje „Roadmap Phases“ sekciju u `CLAUDE.md`. Sve što nije u ovom dokumentu je **odloženo** dok se ne donese nova odluka.
+
+**Izmena 22. decembra 2026 (Petar):** novi datumi faza A–C, jer A2–A4 nisu počeli na vreme, a drug nema otvorenu perionicu. U A2 ulazi promena datuma na terminalu, u A3 radno vreme po danima i logo perionice. Nedeljni pregled i CSV idu posle pilota. Lokacije (ADR-031) idu posle pilota. Model pranja i PIN: ADR-032.
 
 ---
 
@@ -77,11 +79,11 @@ Postoji **jedna** stranica u kodu (`/book/[slug]`). Svaka perionica dobija svoj 
 
 | Faza | Period | Cilj | Kapija (uslov za sledeću fazu) |
 | --- | --- | --- | --- |
-| **A:** Spremno za pilot | 10. nov – 31. dec 2026 | Stabilna aplikacija u produkciji, sa terminalom, dashboardom i audit logom | Sve iz liste „Kapija A → B“ |
-| **B0:** Suva proba | 4. – 15. jan 2027 | Simulirani radni dan, bez pravih kupaca | Svi scenariji suve probe prolaze |
-| **B1:** Pilot, samo aplikacija | 18. jan – 7. feb 2027 | Radnici unose svako pranje | ≥ 80% pranja uneto |
-| **B2:** Pilot, pasivna kamera | 8. feb – 14. mar 2027 | Tačnost kamere i prva brojka „otkrivenog gubitka“ | Gate review 15. marta |
-| **C:** ANPR integracija | 15. mar – 30. apr 2027 | Automatsko uparivanje tablica i pranja u dashboardu | Tačnost uparivanja ≥ 90%, poznat trošak po lokaciji |
+| **A:** Spremno za pilot | 10. nov 2026 – 10. jan 2027 | Stabilna aplikacija u produkciji, sa terminalom, dashboardom i audit logom | Sve iz liste „Kapija A → B“ |
+| **B0:** Suva proba | 11. – 17. jan 2027 | Simulirani radni dan, bez pravih kupaca | Svi scenariji suve probe prolaze |
+| **B1:** Pilot, samo aplikacija | najranije 25. jan – 14. feb 2027, kad perionica radi | Radnici unose svako pranje | ≥ 80% pranja uneto |
+| **B2:** Pilot, pasivna kamera | 15. feb – 21. mar 2027 | Tačnost kamere i prva brojka „otkrivenog gubitka“ | Gate review 22. marta |
+| **C:** ANPR integracija | 22. mar – 7. maj 2027 | Automatsko uparivanje tablica i pranja u dashboardu | Tačnost uparivanja ≥ 90%, poznat trošak po lokaciji |
 | **D:** Prvi kupci | maj – avg 2027 | 5 aktivnih perionica, 2–3 plaćaju | Kupci plaćaju posle besplatnog perioda |
 | **E:** Rast | od sep 2027 | Skaliranje prodaje, odložene funkcije po potrebi | Po okidačima iz tabele „Odloženo“ |
 
@@ -91,12 +93,12 @@ gantt
     dateFormat YYYY-MM-DD
     axisFormat %b %Y
     section Razvoj
-    A Spremno za pilot        :a, 2026-11-10, 2026-12-31
-    C ANPR integracija        :c, 2027-03-15, 2027-04-30
+    A Spremno za pilot        :a, 2026-11-10, 2027-01-10
+    C ANPR integracija        :c, 2027-03-22, 2027-05-07
     section Testiranje
-    B0 Suva proba             :b0, 2027-01-04, 2027-01-15
-    B1 Pilot - aplikacija     :b1, 2027-01-18, 2027-02-07
-    B2 Pilot - pasivna kamera :b2, 2027-02-08, 2027-03-14
+    B0 Suva proba             :b0, 2027-01-11, 2027-01-17
+    B1 Pilot - aplikacija     :b1, 2027-01-25, 2027-02-14
+    B2 Pilot - pasivna kamera :b2, 2027-02-15, 2027-03-21
     section Tržište
     Razgovori sa perionicama  :v, 2026-11-10, 2027-02-28
     D Prvi kupci              :d, 2027-05-01, 2027-08-31
@@ -104,9 +106,9 @@ gantt
 
 ---
 
-## 5. Faza A: Spremno za pilot (10. nov – 31. dec 2026)
+## 5. Faza A: Spremno za pilot (10. nov 2026 – 10. jan 2027)
 
-Podeljena u četiri sprinta od po dve nedelje.
+Podeljena u četiri sprinta.
 
 ### Sprint A1 (10. – 22. nov): kritične popravke i praćenje grešaka
 
@@ -124,7 +126,7 @@ Stavke iz starog plana sanacije koje mogu napraviti štetu u stvarnoj upotrebi. 
 
 **Svesno odloženo:** P1 (samo ako smeta u radu), P2, P3 osim stvarnih bagova, P4. Umesto P4 pišemo samo jedan ADR: „Strateški fokus: alat za perionice“.
 
-### Sprint A2 (23. nov – 6. dec): terminal za radnika i audit log
+### Sprint A2 (23. – 27. dec): terminal za radnika i audit log
 
 - [ ] Ekran optimizovan za tablet: veliki tasteri, minimum kucanja, čitljiv na dnevnom svetlu
 - [ ] **Prijava radnika PIN-om** na zajedničkom tabletu. Svako pranje mora imati ime radnika
@@ -136,19 +138,21 @@ Stavke iz starog plana sanacije koje mogu napraviti štetu u stvarnoj upotrebi. 
 - [ ] Pranje se **ne briše**, nego se stornira, uz obavezan razlog
 - [ ] Izmena cene ispod cenovnika traži razlog
 - [ ] Tabela `AuditLog` (ko, šta, kada, stara i nova vrednost) za sva pranja i rezervacije
+- [ ] Promena dana na terminalu: strelice i kalendar, prošli dani samo za pregled (dodato 22. dec)
+- [ ] Svetla i tamna tema terminala, po izboru (dodato 22. dec)
 - [ ] Ponašanje bez interneta: jasna poruka i uneti podaci se ne gube. Pravi offline režim dolazi samo ako pilot pokaže potrebu
 
-### Sprint A3 (7. – 20. dec): dashboard vlasnika i javna stranica
+### Sprint A3 (28. dec – 3. jan): dashboard vlasnika i javna stranica
 
 - [ ] Dnevni presek: broj pranja, prihod (keš / kartica), po radniku, po usluzi
 - [ ] Unos stanja kase na kraju dana i prikaz **razlike između sistema i kase**
 - [ ] Pregled audit loga, sa istaknutim storniranjima i izmenama cena
-- [ ] Jednostavan nedeljni i mesečni pregled
-- [ ] Javna stranica: logo, boja, adresa, radno vreme, link na mapu
+- [ ] Javna stranica: naziv, logo i boja (isto i na terminalu), adresa, radno vreme, link na mapu
 - [ ] QR kod za zakazivanje (za štampu na pultu i Instagram)
-- [ ] Izvoz pranja u CSV (za poređenje i analizu tokom pilota)
+- [ ] Radno vreme po danima, sa neradnim danom (dodato 22. dec)
+- [ ] Posle pilota: nedeljni i mesečni pregled, izvoz pranja u CSV
 
-### Sprint A4 (21. – 31. dec): produkcija i priprema pilota
+### Sprint A4 (4. – 10. jan): produkcija i priprema pilota
 
 - [ ] Server (VPS), domen, HTTPS
 - [ ] Automatski dnevni backup baze, uz **jednom probano vraćanje** iz backupa
@@ -157,7 +161,7 @@ Stavke iz starog plana sanacije koje mogu napraviti štetu u stvarnoj upotrebi. 
 - [ ] Automatski testovi kritičnih tokova (vidi plan testiranja, poglavlje 3)
 - [ ] Uputstvo za radnike na jednoj strani (štampano, stoji na pultu)
 - [ ] Pisani dogovor o pilotu sa drugom: trajanje, šta se meri, ko vidi podatke, besplatni period
-- [ ] Zapisano početno stanje (baseline) sa drugom (vidi plan testiranja, poglavlje 6)
+- [ ] Zapisano početno stanje (baseline), ako pilot ide u postojećoj perionici (vidi plan testiranja, poglavlje 6). Nova perionica ga nema, pa se od prvog dana porede sistem i kasa
 
 ### Paralelno tokom cele faze A
 
@@ -186,20 +190,20 @@ Pomera se datum pilota, a obim se ne seče na pogrešnom mestu.
 
 ---
 
-## 6. Faza B: Pilot (4. jan – 14. mar 2027)
+## 6. Faza B: Pilot (11. jan – 21. mar 2027)
 
 Detaljno je opisana u `WashBook-Plan-testiranja.md`. Ukratko:
 
-- **B0, suva proba (4. – 15. jan):** simulirani radni dan, 12 scenarija.
-- **B1, samo aplikacija (18. jan – 7. feb):** radnici unose svako pranje, a ti si prva dva dana lično na licu mesta.
-- **B2, pasivna kamera (8. feb – 14. mar):** kamera samo beleži tablice, a upoređivanje sa pranjima radiš ručno ili skriptom, bez ekrana u aplikaciji.
-- **Gate review (15. mar):** odluka da li idemo dalje, menjamo nešto ili stajemo.
+- **B0, suva proba (11. – 17. jan):** simulirani radni dan, 12 scenarija.
+- **B1, samo aplikacija (najranije 25. jan – 14. feb):** radnici unose svako pranje, a ti si prva dva dana lično na licu mesta.
+- **B2, pasivna kamera (15. feb – 21. mar):** kamera samo beleži tablice, a upoređivanje sa pranjima radiš ručno ili skriptom, bez ekrana u aplikaciji.
+- **Gate review (22. mar):** odluka da li idemo dalje, menjamo nešto ili stajemo.
 
 Razvoj tokom pilota: samo ispravke i poboljšanja koja pilot pokaže. **Nema novih velikih funkcija.**
 
 ---
 
-## 7. Faza C: ANPR integracija (15. mar – 30. apr 2027)
+## 7. Faza C: ANPR integracija (22. mar – 7. maj 2027)
 
 Gradi se samo ako je B2 pokazao da kamera pouzdano čita tablice.
 
@@ -298,12 +302,12 @@ Do not build deferred features without explicit approval.
 | Phase | Period              | Description                                                        |
 | ----- | ------------------- | ------------------------------------------------------------------ |
 | 0.x   | done                | Foundation (repo, backend, auth, web, mobile skeleton, Docker) ✓   |
-| A     | Nov 10 – Dec 31 '26 | Pilot-ready: critical fixes, worker terminal (PIN), owner daily    |
+| A     | Nov 10 – Jan 10 '27 | Pilot-ready: critical fixes, worker terminal (PIN), owner daily    |
 |       |                     | report vs cash, audit log, Sentry/Serilog/Seq, prod + backups      |
-| B0    | Jan 4 – 15 '27      | Dry run (simulated work day)                                       |
-| B1    | Jan 18 – Feb 7 '27  | Pilot at one location, app only                                    |
-| B2    | Feb 8 – Mar 14 '27  | Pilot + passive ANPR camera (logging only, no UI)                  |
-| C     | Mar 15 – Apr 30 '27 | ANPR integration: plate-to-wash matching, owner alerts             |
+| B0    | Jan 11 – 17 '27     | Dry run (simulated work day)                                       |
+| B1    | Jan 25 – Feb 14 '27 | Pilot at one location, app only (earliest; needs an open wash)     |
+| B2    | Feb 15 – Mar 21 '27 | Pilot + passive ANPR camera (logging only, no UI)                  |
+| C     | Mar 22 – May 7 '27  | ANPR integration: plate-to-wash matching, owner alerts             |
 | D     | May – Aug '27       | First customers: 5 active washes, 2–3 paying                       |
 | E     | Sep '27+            | Growth; deferred features return only when their trigger is met    |
 

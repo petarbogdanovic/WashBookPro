@@ -1,17 +1,21 @@
 # PROJECT_STATE.md — WashBookPro
 
-**Poslednje ažuriranje:** 2026-11-12
+**Poslednje ažuriranje:** 2026-12-22
 **Aktivan developer:** Solo (Petar Bogdanović)
-**Trenutna faza:** Faza A, Sprint A1 (10. – 22. nov 2026): kritične popravke i
-praćenje grešaka. Gate 1–5 završeni (Gate 5 Sentry u `b105071`). Probni sprint
-`pilot-tenant-isolation` završen 2026-11-12 (`e40998a`..`1f4c239`, spojen u `main`
-lokalno, bez push-a): 73/73 testa, curenja između tenanta nema. ADR-031
-prihvaćen 2026-11-12: tenant je firma, perionice su lokacije (`Location`), email
-osoblja je globalno jedinstven. Sledeće:
-1. Sprint `t2-staff-email` (u toku).
-2. Plan sprinta za lokacije i izmena plana razvoja, sa proverom roka do B0.
-3. Odluka o T1 (`GET /tenants`).
-4. Poseban zadatak za T3 i T4.
+**Trenutna faza:** Faza A, Sprint A2 (23. – 27. dec 2026). Završeni su A1 (kod),
+`pilot-tenant-isolation` i `t2-staff-email` (88/88 testova, provereno 2026-12-22).
+Sprintovi A2, A3 i A4 su odobreni da idu jedan za drugim (Petar, 2026-12-22).
+Cilj je Kapija A → B do 10. januara 2027.
+
+Odluke od 2026-12-22:
+1. Lokacije (ADR-031) idu posle pilota.
+2. T1 i T3–T8 idu posle pilota.
+3. Blokira pilot: isticanje tokena na terminalu i dvostruka rezervacija (A2), nalazi D i I
+   (A2), B i `undefined` na zakazivanju (A3), adresa primaoca u Resend logu (A4).
+4. Nov nalaz: posle isteka tokena (15 min) terminal ne osvežava token, jer ga prosleđuje
+   ručno (`TerminalView.tsx:39, 60, 74`, `web/lib/api.ts:43`). Rešava se u A2, Gate 1.
+5. Nov nalaz: provera i upis rezervacije nisu u transakciji
+   (`ReservationsController.cs:386-429`). Rešava se u A2, Gate 2.
 
 > **Jedini važeći plan je `docs/plan/WashBook-Plan-razvoja.md`** (ADR-029).
 > Ovaj dokument prati samo trenutno stanje, otvorene nalaze i sledeći korak.
@@ -28,8 +32,8 @@ profil, landing stranica i HTML email potvrde (Resend).
 
 - **Dev tenant:** slug `dev-wash`, ID `80b059d6-c10f-47a6-8296-797009d5aa3d`
 - **Testovi:** `backend/tests/WashBookPro.Api.Tests` (xUnit v3 + Testcontainers,
-  ADR-027), 50 testova: availability 12, kreiranje i walk-in 21,
-  tenant bootstrap 6, rate limit 5, CORS 3, smoke 3. CI ih pokreće na svaki
+  ADR-027), 88 testova: availability 12, kreiranje i walk-in 21, email osoblja 15,
+  tenant bootstrap 6, rate limit 5, CORS 3, smoke 3, izolacija tenanta 23. CI ih pokreće na svaki
   push na `main`. Frontend testovi ne postoje.
 - **Logovi (dev):** Serilog → konzola + Seq (`http://localhost:5380`, bez lozinke,
   samo localhost). Svaki log nosi `RequestId`, a za prijavljene i `TenantId`/`UserId`.
@@ -282,6 +286,34 @@ ili kolona jeste hard stop. Polazno stanje: 73 testa.
   - `owner@devwash.local`, `OWNER@devwash.local` i `" owner@devwash.local "` vraćaju 200.
   - Dodatno: `""` 401, `"   "` 401, `nobody@devwash.local` 401, `null` 400. Nijedan 500.
 
+## Sprint A2 — plan po gate-ovima
+
+Petar je odobrio plan 2026-12-22 (ADR-032). Grana je `sprint/A2`, iz
+`sprint/t2-staff-email`. Polazno stanje: 88 testova. Svaki gate prolazi kroz hook i
+`reviewer`. Filteri ispod se pokreću sa `dotnet test --filter` iz `backend/`, a
+Playwright sa `pnpm exec playwright test` iz `web/`.
+
+Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekivanja u
+`CreateReservationTests.cs:35` i `:40` (`Pending` → `Confirmed`); paketi
+`@playwright/test`, `qrcode`, `@types/qrcode`.
+
+| Gate | Zadatak | Agent | Gate komanda | Stanje |
+|---|---|---|---|---|
+| 0 | Priprema: spajanje `origin/main`, dozvole, guard, novi agenti, `CLAUDE.md`, plan, ADR-032, ideje. | orchestrator | CI na PR-u zelen (88 testova); provera guard-a 26/26 | u toku |
+| 1 | Sesija na tabletu: osvežavanje tokena u svim pozivima terminala, istovremeni pozivi ne odjavljuju, prijava duža od 24 h. Uvodi se Playwright. | `frontend-dev` | `playwright test session` | |
+| 2 | Bez dvostrukih rezervacija: zaključavanje reda boksa u transakciji, online odmah `Confirmed`, `NoShow` oslobađa termin. | `backend-dev`, `tester` | `~Concurrency`: 10 istovremenih zahteva daje jedan 201 i devet 409 | |
+| 3 | `Worker` i PIN (API): upravljanje samo za vlasnika, `POST /terminal/session`. | `backend-dev`, `tester` | `~WorkerPin`: pogrešan PIN 401, zaključavanje posle 5, tuđi radnik 404, PIN se ne vraća | |
+| 4 | `Wash` i `AuditLog` (API): početak i kraj pranja, ista transakcija, bez duplikata. | `backend-dev`, `tester` | `~Wash`, pa pravi HTTP na `localhost:8080` | |
+| 5 | Ispravke (API): izmena cene, storno, „nije došao“; `PATCH status` ne može da završi pranje; telefonska rezervacija bez obaveznog emaila. | `backend-dev`, `tester` | `~Audit`: svaka izmena ima staru i novu vrednost | |
+| 6 | Izolacija i uloge za sve staff endpointe, stare i nove; kupčev token dobija 403. | `tester` | `~TenantIsolation` i `~Roles` | |
+| 7 | Stranica „Radnici“ za vlasnika: dodavanje, PIN, isključivanje. | `frontend-dev` | `playwright test workers` | |
+| 8 | Terminal, prikaz dana: teme, strelice, kalendar, „Danas“, najmanje 56 px. | `frontend-dev` | `playwright test terminal-day` na 1280×800 i 800×1280, pa `design-reviewer` | |
+| 9 | Terminal, početak pranja: pločice, krugovi radnika, PIN, odjava posle 2 min. | `frontend-dev` | `playwright test wash-start`: dva radnika zaredom, svako pranje na pravo ime | |
+| 10 | Terminal, kraj: naplata, ispravka cene, storno, rad bez interneta. | `frontend-dev` | `playwright test wash-finish`, sa prekidom mreže i bez duplikata | |
+| 11 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | |
+
+**Status po gate-ovima:**
+
 ## Predlozi zadataka za naredne sprintove
 
 - **Lint u web-u.** Popraviti postojeće lint greške (`<a href="/">` u
@@ -293,7 +325,7 @@ ili kolona jeste hard stop. Polazno stanje: 73 testa.
 
 ## Šta nedostaje za A2 i A3 (iz pregleda koda)
 
-Odluke koje treba doneti pre početka A2:
+Odluke su donete 2026-12-22 (ADR-032). Spisak ostaje kao opis polaznog stanja:
 
 - **Model „pranja".** Danas postoji samo `Reservation`. Plan traži unos pranja
   sa tablicom, uslugom, cenom, načinom plaćanja i radnikom. Odluka: proširiti
@@ -384,8 +416,7 @@ probnog sprinta.
 
 ## Otvorena pitanja
 
-- **Server za A4.** Kandidati: Oracle Always Free (ARM, traži prilagođen
-  Dockerfile) i Netcup. Odluka pre Sprinta A4.
+- **Server za A4.** Odlučeno 2026-12-22: Netcup VPS (x64). Naručuje Petar do 30. dec.
 - **Resend produkcija (A4).** Emailovi završavaju u spamu; free plan bez
   verifikovanog domena šalje samo na adresu vlasnika naloga. Potrebna SPF/DKIM
   verifikacija `washbook.tech`.
