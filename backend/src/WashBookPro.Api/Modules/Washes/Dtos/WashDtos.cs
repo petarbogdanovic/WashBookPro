@@ -8,6 +8,10 @@ public record StartWashRequest(Guid Id, Guid? ReservationId, Guid BayId, Guid Se
 
 public record CompleteWashRequest(PaymentMethod? PaymentMethod, decimal? PriceRsd, string? PriceReason);
 
+public record VoidWashRequest(string? Reason);
+
+public record CorrectWashRequest(PaymentMethod? PaymentMethod, decimal? PriceRsd, string? Reason);
+
 public record NamedRef(Guid Id, string Name);
 
 public record WashResponse(

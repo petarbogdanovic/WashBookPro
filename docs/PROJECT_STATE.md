@@ -304,7 +304,7 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
 | 2 | Bez dvostrukih rezervacija: zaključavanje reda boksa u transakciji, online odmah `Confirmed`, `NoShow` oslobađa termin. | `backend-dev`, `tester` | `~Concurrency`: 10 istovremenih zahteva daje jedan 201 i devet 409 | ✅ |
 | 3 | `Worker` i PIN (API): upravljanje samo za vlasnika, `POST /terminal/session`. | `backend-dev`, `tester` | `~WorkerPin`: pogrešan PIN 403 (ne 401, jer web na 401 ponavlja zahtev i broji grešku dvaput), zaključavanje posle 5, tuđi radnik 404, PIN se ne vraća | ✅ |
 | 4 | `Wash` i `AuditLog` (API): početak i kraj pranja, ista transakcija, bez duplikata. | `backend-dev`, `tester` | `~WashTests` i `~WashAuditTests`, pa pravi HTTP na `localhost:8080` | ✅ |
-| 5 | Ispravke (API): izmena cene, storno, „nije došao“; `PATCH status` ne može da završi pranje; telefonska rezervacija bez obaveznog emaila. | `backend-dev`, `tester` | `~Audit`: svaka izmena ima staru i novu vrednost | |
+| 5 | Ispravke (API): izmena cene, storno, „nije došao“; `PATCH status` ne može da završi pranje; telefonska rezervacija bez obaveznog emaila. | `backend-dev`, `tester` | `~Audit`: svaka izmena ima staru i novu vrednost | ✅ |
 | 6 | Izolacija i uloge za sve staff endpointe, stare i nove; kupčev token dobija 403. | `tester` | `~TenantIsolation` i `~Roles` | |
 | 7 | Stranica „Radnici“ za vlasnika: dodavanje, PIN, isključivanje. | `frontend-dev` | `playwright test workers` | ✅ |
 | 8 | Terminal, prikaz dana: teme, strelice, kalendar, „Danas“, najmanje 56 px. | `frontend-dev` | `playwright test terminal-day` na 1280×800 i 800×1280, pa `design-reviewer` | ✅ |
@@ -392,6 +392,16 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
     tri sitna; `design-reviewer`: jedna važna primedba (dugmad nove rezervacije van ekrana) i dve
     sitne. Ispravljeno, zatim oba `ODOBRENO`.
   - Za Gate 10: nezavršen unos mora da preživi osvežavanje stranice, sa istim ID-jem pranja.
+- **Gate 5 ✅ (2026-12-22):** `POST /washes/{id}/void` (samo vlasnik), `PATCH /washes/{id}` (ispravka
+  cene i plaćanja, razlog obavezan) i `POST /reservations/{id}/no-show`. `PATCH status` više ne može
+  da započne, završi ni oživi rezervaciju, a otkazivanje ne prolazi kad je pranje u toku.
+  Telefonska rezervacija radi bez emaila, a `GET /reservations` vraća i tablicu. Bez migracije.
+  - Hook: `PASS`, 264/264 (196 + 68). `~Audit`: 73/73. Pravi HTTP: 23/23, audit redovi provereni.
+  - Petar je odobrio izmenu jednog postojećeg testa
+    (`Reservation_reset_to_confirmed_still_cannot_get_a_second_wash`): stanje se postavlja u bazi,
+    jer je stari zahtev sada zabranjen.
+  - Reviewer: jedan važan nalaz (ispravka načina plaćanja brisala je razlog popusta). Ispravljeno i
+    pokriveno testom, zatim `ODOBRENO`.
 
 ## Predlozi zadataka za naredne sprintove
 

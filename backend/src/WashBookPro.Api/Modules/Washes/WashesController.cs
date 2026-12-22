@@ -1,11 +1,13 @@
 using System.Data;
 using System.Globalization;
 using System.Linq.Expressions;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using WashBookPro.Api.Common.Persistence;
+using WashBookPro.Api.Modules.Reservations;
 using WashBookPro.Api.Modules.Reservations.Entities;
 using WashBookPro.Api.Modules.Washes.Dtos;
 using WashBookPro.Api.Modules.Washes.Entities;
@@ -14,7 +16,8 @@ using WashBookPro.Api.Modules.Workers.Entities;
 
 namespace WashBookPro.Api.Modules.Washes;
 
-// Recording real washes (ADR-032). Writes need the worker who entered a PIN.
+// Recording real washes (ADR-032). Writes need the worker who entered a PIN. The owner may
+// also correct a wash, and only the owner may void one.
 [ApiController]
 [Route("washes")]
 [Authorize(Roles = "Worker,Owner")]
@@ -45,7 +48,13 @@ public class WashesController(
     private const string PaymentMethodError = "Izaberite način plaćanja.";
     private const string PriceError = "Unesite ispravnu cenu (od 0 do 1.000.000, najviše dve decimale).";
     private const string PriceReasonRequiredError = "Unesite razlog niže cene.";
-    private const string PriceReasonTooLongError = "Razlog može imati najviše 200 znakova.";
+    private const string ReasonTooLongError = "Razlog može imati najviše 200 znakova.";
+    private const string VoidReasonRequiredError = "Unesite razlog storna.";
+    private const string CorrectionReasonRequiredError = "Unesite razlog izmene.";
+    private const string InProgressError = "Pranje još nije naplaćeno.";
+    private const string AlreadyVoidedError = "Pranje je već stornirano sa drugim razlogom.";
+    private const string PastDayError = "Prošle dane može da menja samo vlasnik.";
+    private const string OwnerOnlyVoidError = "Pranje može da stornira samo vlasnik.";
     private const string DateError = "Unesite datum u formatu GGGG-MM-DD.";
 
     private static readonly TimeZoneInfo BelgradeTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Belgrade");
@@ -102,7 +111,7 @@ public class WashesController(
         Reservation? reservation = null;
         if (req.ReservationId is { } reservationId)
         {
-            reservation = await LockReservationAsync(reservationId, tenantId);
+            reservation = await db.LockReservationAsync(reservationId, tenantId);
             if (reservation is null) return NotFound(new { error = ReservationNotFoundError });
         }
 
@@ -143,7 +152,7 @@ public class WashesController(
             wash.StartedAt,
             wash.ListPriceRsd,
         });
-        if (reservation is not null) SetReservationStatus(reservation, ReservationStatus.InProgress);
+        if (reservation is not null) audit.SetReservationStatus(reservation, ReservationStatus.InProgress);
 
         try
         {
@@ -176,16 +185,13 @@ public class WashesController(
 
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
 
-        var wash = await db.Washes
-            .FromSqlInterpolated(
-                $"""SELECT * FROM "Washes" WHERE "Id" = {id} AND "TenantId" = {tenantId} FOR UPDATE""")
-            .FirstOrDefaultAsync();
+        var wash = await LockWashAsync(id, tenantId);
         if (wash is null) return NotFound(new { error = WashNotFoundError });
         if (wash.VoidedAt is not null) return Conflict(new { error = VoidedError });
 
         if (req.PaymentMethod is not { } paymentMethod || !Enum.IsDefined(paymentMethod))
             return BadRequest(new { error = PaymentMethodError });
-        if (req.PriceRsd is not { } price || price < 0 || price > MaxPriceRsd || decimal.Round(price, 2) != price)
+        if (req.PriceRsd is not { } price || !IsValidPrice(price))
             return BadRequest(new { error = PriceError });
 
         // A reason is kept only for a price below the list price.
@@ -194,7 +200,7 @@ public class WashesController(
         {
             reason = req.PriceReason?.Trim();
             if (string.IsNullOrEmpty(reason)) return BadRequest(new { error = PriceReasonRequiredError });
-            if (reason.Length > Wash.ReasonMaxLength) return BadRequest(new { error = PriceReasonTooLongError });
+            if (reason.Length > Wash.ReasonMaxLength) return BadRequest(new { error = ReasonTooLongError });
         }
 
         if (wash.CompletedAt is not null)
@@ -226,11 +232,127 @@ public class WashesController(
             reason);
 
         if (wash.ReservationId is { } reservationId
-            && await LockReservationAsync(reservationId, tenantId) is { } reservation
+            && await db.LockReservationAsync(reservationId, tenantId) is { } reservation
             && reservation.Status != ReservationStatus.Completed)
         {
-            SetReservationStatus(reservation, ReservationStatus.Completed);
+            audit.SetReservationStatus(reservation, ReservationStatus.Completed);
         }
+
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        return Ok(await GetResponseAsync(id));
+    }
+
+    // Instead of deleting: the wash keeps its price and payment, and its reservation
+    // is free for a new wash (ADR-032). Owner only: a worker who started a wash cannot
+    // take it back. Checked here and not by role, so the 403 says why.
+    [HttpPost("{id:guid}/void")]
+    public async Task<IActionResult> Void(Guid id, [FromBody] VoidWashRequest req)
+    {
+        if (tenantContext.TenantId is not { } tenantId) return Unauthorized();
+        if (!IsOwnerWithoutPin()) return Forbidden(OwnerOnlyVoidError);
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)) return Unauthorized();
+
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+
+        var wash = await LockWashAsync(id, tenantId);
+        if (wash is null) return NotFound(new { error = WashNotFoundError });
+
+        var reason = req.Reason?.Trim();
+        if (string.IsNullOrEmpty(reason)) return BadRequest(new { error = VoidReasonRequiredError });
+        if (reason.Length > Wash.ReasonMaxLength) return BadRequest(new { error = ReasonTooLongError });
+
+        if (wash.VoidedAt is not null)
+        {
+            return wash.VoidReason == reason
+                ? Ok(await GetResponseAsync(id))
+                : Conflict(new { error = AlreadyVoidedError });
+        }
+
+        var oldStatus = wash.CompletedAt is null ? WashStatus.InProgress : WashStatus.Completed;
+        wash.VoidedAt = UtcNow();
+        wash.VoidReason = reason;
+        wash.VoidedByUserId = userId;
+
+        audit.Add(
+            nameof(Wash),
+            wash.Id,
+            "wash.voided",
+            oldValue: new { Status = oldStatus },
+            newValue: new
+            {
+                Status = WashStatus.Voided,
+                wash.VoidedAt,
+                wash.VoidedByUserId,
+            },
+            reason);
+
+        if (wash.ReservationId is { } reservationId
+            && await db.LockReservationAsync(reservationId, tenantId) is { } reservation
+            && reservation.Status is ReservationStatus.InProgress or ReservationStatus.Completed)
+        {
+            audit.SetReservationStatus(reservation, ReservationStatus.Confirmed);
+        }
+
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        return Ok(await GetResponseAsync(id));
+    }
+
+    // Corrects how a completed wash was charged. Who finished it and when stay.
+    [HttpPatch("{id:guid}")]
+    public async Task<IActionResult> Correct(Guid id, [FromBody] CorrectWashRequest req)
+    {
+        if (tenantContext.TenantId is not { } tenantId) return Unauthorized();
+        var isOwner = IsOwnerWithoutPin();
+        if (!isOwner)
+        {
+            var (worker, denied) = await GetActiveWorkerAsync(tenantId);
+            if (worker is null) return denied!;
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+
+        var wash = await LockWashAsync(id, tenantId);
+        if (wash is null) return NotFound(new { error = WashNotFoundError });
+        if (!isOwner && IsFromPastDay(wash)) return Forbidden(PastDayError);
+        if (wash.VoidedAt is not null) return Conflict(new { error = VoidedError });
+        if (wash.CompletedAt is null) return Conflict(new { error = InProgressError });
+
+        if (req.PaymentMethod is not { } paymentMethod || !Enum.IsDefined(paymentMethod))
+            return BadRequest(new { error = PaymentMethodError });
+        if (req.PriceRsd is not { } price || !IsValidPrice(price))
+            return BadRequest(new { error = PriceError });
+        var reason = req.Reason?.Trim();
+        if (string.IsNullOrEmpty(reason)) return BadRequest(new { error = CorrectionReasonRequiredError });
+        if (reason.Length > Wash.ReasonMaxLength) return BadRequest(new { error = ReasonTooLongError });
+
+        // The price reason belongs to the price: it stays while the price does.
+        var priceReason = price == wash.PriceRsd ? wash.PriceReason
+            : price < wash.ListPriceRsd ? reason
+            : null;
+
+        // The audit row holds only what changed.
+        var oldValue = new Dictionary<string, object?>();
+        var newValue = new Dictionary<string, object?>();
+        void Track(string name, object? before, object? after)
+        {
+            if (Equals(before, after)) return;
+            oldValue[name] = before;
+            newValue[name] = after;
+        }
+
+        Track("priceRsd", wash.PriceRsd, price);
+        Track("paymentMethod", wash.PaymentMethod, paymentMethod);
+        Track("priceReason", wash.PriceReason, priceReason);
+        if (newValue.Count == 0) return Ok(await GetResponseAsync(id));
+
+        wash.PriceRsd = price;
+        wash.PaymentMethod = paymentMethod;
+        wash.PriceReason = priceReason;
+        audit.Add(nameof(Wash), wash.Id, "wash.corrected", oldValue, newValue, reason);
 
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
@@ -249,7 +371,7 @@ public class WashesController(
 
         var dayStart = ToUtcDayStart(day);
         var nextDayStart = ToUtcDayStart(day.AddDays(1));
-        var isToday = day == DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(UtcNow(), BelgradeTimeZone));
+        var isToday = day == BelgradeToday();
 
         var washes = await db.Washes
             .Where(w =>
@@ -275,25 +397,27 @@ public class WashesController(
         return worker is null ? (null, Forbidden(WorkerInactiveError)) : (worker, null);
     }
 
+    // The dashboard login. A terminal token always has role Worker.
+    private bool IsOwnerWithoutPin() => workerContext.WorkerId is null && User.IsInRole("Owner");
+
+    // Past days are read-only on the terminal. A wash still in progress is not past.
+    private bool IsFromPastDay(Wash wash) =>
+        wash.CompletedAt is { } completedAt && completedAt < ToUtcDayStart(BelgradeToday());
+
+    private DateOnly BelgradeToday() =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(UtcNow(), BelgradeTimeZone));
+
+    private static bool IsValidPrice(decimal price) =>
+        price >= 0 && price <= MaxPriceRsd && decimal.Round(price, 2) == price;
+
     private ObjectResult Forbidden(string error) =>
         StatusCode(StatusCodes.Status403Forbidden, new { error });
 
-    private Task<Reservation?> LockReservationAsync(Guid reservationId, Guid tenantId) =>
-        db.Reservations
+    private Task<Wash?> LockWashAsync(Guid id, Guid tenantId) =>
+        db.Washes
             .FromSqlInterpolated(
-                $"""SELECT * FROM "Reservations" WHERE "Id" = {reservationId} AND "TenantId" = {tenantId} FOR UPDATE""")
+                $"""SELECT * FROM "Washes" WHERE "Id" = {id} AND "TenantId" = {tenantId} FOR UPDATE""")
             .FirstOrDefaultAsync();
-
-    private void SetReservationStatus(Reservation reservation, ReservationStatus status)
-    {
-        audit.Add(
-            nameof(Reservation),
-            reservation.Id,
-            "reservation.status",
-            oldValue: new { reservation.Status },
-            newValue: new { Status = status });
-        reservation.Status = status;
-    }
 
     private Task<WashResponse> GetResponseAsync(Guid id) =>
         db.Washes.Where(w => w.Id == id).Select(ToResponse).SingleAsync();

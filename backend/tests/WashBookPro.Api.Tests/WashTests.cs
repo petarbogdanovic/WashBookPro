@@ -497,16 +497,16 @@ public sealed class WashTests(PostgresFixture fixture)
         Assert.Equal(2, (await s.AuditAsync()).Count);
     }
 
-    // PATCH status can still put the reservation back until Gate 5: the unique index holds.
+    // The API cannot put the reservation back, but if its status is reset anyway, the
+    // unique index holds.
     [Fact]
     public async Task Reservation_reset_to_confirmed_still_cannot_get_a_second_wash()
     {
         using var s = await ArrangeAsync();
         var reservation = await s.ReserveAsync();
         await s.StartedAsync(reservation.Id);
-        var patch = await s.Client.PatchAsJsonAsync(
-            $"/reservations/{reservation.Id}/status", new { status = (int)ReservationStatus.Confirmed }, Ct);
-        Assert.Equal(HttpStatusCode.NoContent, patch.StatusCode);
+        await s.ExecuteAsync(db => db.Reservations.IgnoreQueryFilters()
+            .Single(r => r.Id == reservation.Id).Status = ReservationStatus.Confirmed);
 
         var response = await s.StartAsync(s.StartBody(reservationId: reservation.Id));
 

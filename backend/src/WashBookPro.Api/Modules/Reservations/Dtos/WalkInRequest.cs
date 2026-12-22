@@ -12,9 +12,13 @@ public partial class ReservationsController
         public string CustomerName { get; init; } = string.Empty;
         [Required]
         public string CustomerPhone { get; init; } = string.Empty;
-        [Required]
+        // Optional: a booking taken over the phone. Blank is stored as null.
         [EmailAddress]
-        public string CustomerEmail { get; init; } = string.Empty;
+        public string? CustomerEmail
+        {
+            get;
+            init => field = string.IsNullOrWhiteSpace(value) ? null : value;
+        }
         public string? Notes { get; init; }
     }
 }
