@@ -1,10 +1,21 @@
 # PROJECT_STATE.md — WashBookPro
 
-**Poslednje ažuriranje:** 2026-11-12
+**Poslednje ažuriranje:** 2026-12-22
 **Aktivan developer:** Solo (Petar Bogdanović)
-**Trenutna faza:** Faza A, Sprint A1 (10. – 22. nov 2026): kritične popravke i
-praćenje grešaka. Gate 1–5 završeni (Gate 5 Sentry u `b105071`). Sledeće: probni
-rad multi-agent toka (test izolacije tenanta), pa odluke za A2.
+**Trenutna faza:** Faza A, Sprint A2 (23. – 27. dec 2026). Završeni su A1 (kod),
+`pilot-tenant-isolation` i `t2-staff-email` (88/88 testova, provereno 2026-12-22).
+Sprintovi A2, A3 i A4 su odobreni da idu jedan za drugim (Petar, 2026-12-22).
+Cilj je Kapija A → B do 10. januara 2027.
+
+Odluke od 2026-12-22:
+1. Lokacije (ADR-031) idu posle pilota.
+2. T1 i T3–T8 idu posle pilota.
+3. Blokira pilot: isticanje tokena na terminalu i dvostruka rezervacija (A2), nalazi D i I
+   (A2), B i `undefined` na zakazivanju (A3), adresa primaoca u Resend logu (A4).
+4. Nov nalaz: posle isteka tokena (15 min) terminal ne osvežava token, jer ga prosleđuje
+   ručno (`TerminalView.tsx:39, 60, 74`, `web/lib/api.ts:43`). Rešava se u A2, Gate 1.
+5. Nov nalaz: provera i upis rezervacije nisu u transakciji
+   (`ReservationsController.cs:386-429`). Rešava se u A2, Gate 2.
 
 > **Jedini važeći plan je `docs/plan/WashBook-Plan-razvoja.md`** (ADR-029).
 > Ovaj dokument prati samo trenutno stanje, otvorene nalaze i sledeći korak.
@@ -21,8 +32,8 @@ profil, landing stranica i HTML email potvrde (Resend).
 
 - **Dev tenant:** slug `dev-wash`, ID `80b059d6-c10f-47a6-8296-797009d5aa3d`
 - **Testovi:** `backend/tests/WashBookPro.Api.Tests` (xUnit v3 + Testcontainers,
-  ADR-027), 50 testova: availability 12, kreiranje i walk-in 21,
-  tenant bootstrap 6, rate limit 5, CORS 3, smoke 3. CI ih pokreće na svaki
+  ADR-027), 88 testova: availability 12, kreiranje i walk-in 21, email osoblja 15,
+  tenant bootstrap 6, rate limit 5, CORS 3, smoke 3, izolacija tenanta 23. CI ih pokreće na svaki
   push na `main`. Frontend testovi ne postoje.
 - **Logovi (dev):** Serilog → konzola + Seq (`http://localhost:5380`, bez lozinke,
   samo localhost). Svaki log nosi `RequestId`, a za prijavljene i `TenantId`/`UserId`.
@@ -105,7 +116,203 @@ upisuje u `.claude/state/gate-<agent>.txt`.
 
 - **Prvi zadatak (probni rad):** test izolacije tenanta za `Customers` i `Reservations`:
   čitanje, izmena i brisanje tuđeg zapisa po ID-ju, plus provera da `IgnoreQueryFilters()`
-  koriste samo javni endpointi preko sluga. Čeka Petrov znak za početak.
+  koriste samo javni endpointi preko sluga. Plan odobren 2026-11-12 (ispod).
+
+## Probni sprint `pilot-tenant-isolation` — plan po gate-ovima
+
+Petar je odobrio plan 2026-11-12. Sprint je počeo 2026-11-12 na grani
+`sprint/pilot-tenant-isolation`. Petar je na početku potvrdio regresioni test
+„token iz A + `?tenantSlug=<B>`".
+
+**Početak u novoj sesiji:**
+1. Proveriti da su `tester` i `reviewer` dostupni kao tipovi agenata. Ako nisu, stati i
+   javiti Petru. Ne zamenjivati ih sa `general-purpose`, jer hook-ovi iz agent fajlova
+   onda ne važe.
+2. Napraviti granu `sprint/pilot-tenant-isolation` iz `main`.
+3. Docker mora da radi (Testcontainers). Petar je potvrdio da radi.
+4. Ići gate po gate po CLAUDE.md „Gate loop": agent → hook → gate komanda → `reviewer`
+   → commit `Gate <N>: …` → kratak status ovde.
+
+**Polazno stanje testova:** 50 test slučajeva, od toga 47 test metoda. `RateLimitingTests`
+ima jedan `[Theory]` sa 4 `[InlineData]`, koji se izvršava kao 4 slučaja. Zato je
+47 + 3 = 50. Gate komande porede broj **izvršenih** slučajeva sa 50.
+
+**Šta je utvrđeno u kodu (2026-11-12):**
+- Tenant na staff endpointima dolazi **samo** iz JWT claim-a `tenant_id`
+  (`HttpContextTenantContext`). Nema subdomena ni hedera. Javni endpointi
+  (`GET /availability`, `POST /reservations`, javni bays i services) tenant određuju samo
+  po `tenantSlug` i ne čitaju token.
+- Staff endpointi za rezervacije: `GET /reservations?date=`, `PATCH /reservations/{id}/status`,
+  `DELETE /reservations/{id}`, `GET /reservations/stats` (samo Owner), `POST /reservations/walk-in`.
+  Endpoint `GET /reservations/{id}` ne postoji.
+- Entitet `Customer` (`ITenantScoped`) nema nijedan staff endpoint. `CustomerAuthController`
+  radi samo sa `/me` nad globalnim `CustomerAccount`.
+- `IgnoreQueryFilters()` se koristi i van javnih endpointa: zajednički helper za
+  kreiranje rezervacije (`ReservationsController.cs` ~374–452) poziva i javni
+  `POST /reservations` i autorizovani walk-in. Upiti u helperu imaju eksplicitan
+  `TenantId`, osim provere konflikta (~386), koja filtrira samo po `BayId`. Bay je
+  prethodno proveren u tenantu, pa curenja nema. Upotrebljavaju ga i `AuthService`
+  (login) i `TenantBootstrap`.
+
+| Gate | Zadatak | Agent | Gate komanda | Stanje |
+|---|---|---|---|---|
+| 1 | `TenantIsolationReservationsTests.cs`. Korisnik tenanta A (Owner i Worker) nad podacima tenanta B: `PATCH /reservations/{B-id}/status` → 404 i zapis u bazi nepromenjen; `DELETE /reservations/{B-id}` → 404 i zapis i dalje postoji; `GET /reservations` i `GET /reservations/stats` ne sadrže rezervacije ni brojeve tenanta B; walk-in sa Bay ili Service ID-jem tenanta B → odbijen, u B ne nastaje ništa. **Dopuna (Petar):** javni `POST /reservations` sa slugom tenanta A i Bay ili Service ID-jem tenanta B → odbijen, u B ne nastaje ništa. **Dopuna (Petar), uslovna:** test „token iz A na zahtevu za B“ se piše samo ako se tenant određuje i iz subdomena, sluga ili hedera, a ne samo iz tokena. Na staff endpointima uslov **nije ispunjen** (samo JWT). Predlog orchestratora, koji Petar treba da potvrdi na početku sesije: jeftin regresioni test u kom token iz A i `?tenantSlug=<B>` na `GET /reservations` vraćaju samo podatke tenanta A. | `tester` | hook (build + svi testovi), pa `dotnet test --filter "FullyQualifiedName~TenantIsolation"`; ukupno 50 + N izvršenih, svi zeleni | ✅ |
+| 2 | `TenantIsolationCustomersTests.cs`, posredna provera (Petar odobrio, jer staff endpoint za Customer ne postoji): (a) walk-in u A sa telefonom postojećeg Customer-a iz B pravi novog Customer-a u A, a B-ov ostaje netaknut; (b) `GET /reservations` u A ne otkriva ime ni telefon kupaca iz B; (c) `AppDbContext` sa tenant kontekstom A ne vidi Customer-e iz B (globalni filter). | `tester` | isto kao Gate 1 | ✅ |
+| 3 | Revizija `IgnoreQueryFilters()`, **samo izveštaj, bez koda** (Petar odobrio). Za svaku upotrebu: fajl i linija, endpoint, da li je javni preko sluga i da li ima eksplicitan `TenantId` filter. Tabela ide ovde, a odstupanja se upisuju kao otvoreni nalazi. | `reviewer` | bez build-a; izlaz je tabela u ovom fajlu | ✅ |
+
+**Odluke uz plan (Petar, 2026-11-12):**
+- Posredna provera izolacije Customer-a (Gate 2) je u redu.
+- Gate 3 je samo izveštaj. Odstupanja kod walk-in helpera (`IgnoreQueryFilters()` u
+  autorizovanom toku, provera konflikta bez `TenantId`) rešavaju se u **posebnom
+  zadatku**, po pravilu plan → potvrda → kod (logika rezervacija).
+- Hard stop: ako bilo koji test pokaže stvarno curenje između tenanta, sprint staje i
+  Petar odlučuje. Popravka nije deo ovog sprinta.
+
+**Status po gate-ovima:**
+- **Gate 1 ✅ (2026-11-12):** `TenantIsolationReservationsTests.cs` ima 18 slučajeva
+  (12 metoda). Pokriveni su PATCH i DELETE nad tuđom rezervacijom (404, zapis
+  nepromenjen), lista i stats bez podataka iz B, walk-in i javni POST sa tuđim bay-em ili
+  servisom (404 i u B se ništa ne kreira), plus regresija za `?tenantSlug=<B>`. Testovi
+  rade za Owner i Worker. Curenja nema. Hook je `PASS` (build 0 upozorenja i 0 grešaka,
+  68/68 = 50 + 18), a `--filter TenantIsolation` daje 18/18. Reviewer je prvo vratio
+  jedan nalaz: 404 kod odbijanja nije dokazivao razlog, jer kontroler isti 404 vraća za
+  tenant, servis i bay. Rešeno je proverom poruke („Bay not found” / „Service not
+  found”) i sa 3 pozitivne kontrole (201 sa A-ovim ID-jevima). Posle toga `ODOBRENO`.
+- **Gate 2 ✅ (2026-11-12):** `TenantIsolationCustomersTests.cs` ima 5 slučajeva
+  (3 metode):
+  - (a) Walk-in u A sa telefonom kupca iz B pravi novog kupca u A, a B-ov kupac ostaje
+    netaknut.
+  - (b) Odgovor na `GET /reservations` u A nema ime ni telefon iz B, a ima A-ove
+    podatke.
+  - (c) `AppDbContext` sa tenant kontekstom A ne vidi kupce iz B, a kontekst za B ih vidi.
+
+  Curenja nema. Hook je `PASS` (73/73 = 68 + 5), a `--filter TenantIsolation` daje 23/23.
+  Reviewer je odmah vratio `ODOBRENO`. Potvrdio je da je (a) smislen test, jer se kupac
+  traži tačnim poređenjem telefona bez normalizacije, pa bi bez uslova po tenantu bio
+  pronađen B-ov kupac. Za (c) je potvrdio da testni `ITenantContext` pokreće isti
+  globalni filter (`AppDbContext.cs:88`).
+- **Gate 3 ✅ (2026-11-12):** revizija `IgnoreQueryFilters()`, samo izveštaj. U
+  produkciji (`backend/src/`) ima 26 pojava u 8 fajlova, a u testovima 12. Orchestrator
+  je broj proverio grep-om. Od toga je 15 OK, a 11 su odstupanja. Nijedno ne otvara put
+  za curenje između tenanta. Odstupanja su upisana kao otvoreni nalazi T1–T7.
+  Napomena: `Tenant` nije `ITenantScoped`, pa je `IgnoreQueryFilters()` na `db.Tenants`
+  bez efekta. Globalni filter (`AppDbContext.cs:88`) važi za User, Customer,
+  Reservation, Bay i Service. Putanje u tabeli su relativne u odnosu na
+  `backend/src/WashBookPro.Api/`.
+
+| # | Fajl:linija | Pozivalac / endpoint | Javni po slugu | Eksplicitan `TenantId` | Ocena |
+|---|---|---|---|---|---|
+| 1 | Modules/Tenants/TenantsController.cs:14 | GET /tenants (anoniman) | ne | ne, samo `IsActive` | ODSTUPANJE (T1) |
+| 2 | Modules/Tenants/TenantsController.cs:27 | GET /tenants/by-slug/{slug} | da | da, po slugu | OK |
+| 3 | Modules/Tenants/TenantBootstrap.cs:91 | CLI `bootstrap-tenant` | nije endpoint | ne, globalna jedinstvenost sluga | ODSTUPANJE (T6), namerno |
+| 4 | Modules/Tenants/TenantBootstrap.cs:101 | CLI `bootstrap-tenant` | nije endpoint | ne, globalna provera emaila | ODSTUPANJE (T6), namerno |
+| 5–9 | Common/Persistence/DevDataSeed.cs:23, 49, 72, 93, 112 | dev seed (samo Development) | nije endpoint | da | OK |
+| 10 | Modules/Reservations/Data/ReservationSeed.cs:9 | dev seed (samo Development) | nije endpoint | da | OK |
+| 11–12 | Modules/Reservations/BaysController.cs:44, 50 | GET /bays/public?tenantSlug= | da | da | OK |
+| 13–14 | Modules/Reservations/ServicesController.cs:24, 30 | GET /services?tenantSlug= | da | da | OK |
+| 15–17 | Modules/Reservations/ReservationsController.cs:52, 62, 99 | GET /availability | da | da | OK |
+| 18 | Modules/Reservations/ReservationsController.cs:375 | `CreateReservationCoreAsync` (javni POST i walk-in sa JWT) | delimično | da | ODSTUPANJE (T3) |
+| 19 | Modules/Reservations/ReservationsController.cs:380 | isto | delimično | da | ODSTUPANJE (T3) |
+| 20 | Modules/Reservations/ReservationsController.cs:387 | isto, provera konflikta | delimično | **ne**, samo `BayId` | ODSTUPANJE (T3, T4) |
+| 21 | Modules/Reservations/ReservationsController.cs:396 | isto, kupac po telefonu | delimično | da | ODSTUPANJE (T3) |
+| 22 | Modules/Reservations/ReservationsController.cs:452 | isto, tenant za email | delimično | da | ODSTUPANJE (T3) |
+| 23 | Modules/Reservations/ReservationsController.cs:597 | `ResolveTenantAsync` (javni) | da | da, po slugu | OK |
+| 24 | Modules/Auth/Services/AuthService.cs:17 | POST /auth/login | ne | ne, email preko svih tenanata | ODSTUPANJE (T2) |
+| 25 | Modules/Auth/Services/AuthService.cs:24 | POST /auth/login | ne | da, `user.TenantId` | OK |
+| 26 | Modules/Auth/Services/AuthService.cs:39 | POST /auth/refresh | ne | ne, po refresh tokenu | ODSTUPANJE (T5) |
+
+## Sprint `t2-staff-email` — plan po gate-ovima
+
+Petar je odobrio plan 2026-11-12 (ADR-031, tačka 8). Grana je `sprint/t2-staff-email`.
+Migracija `MakeStaffEmailGloballyUnique` je unapred odobrena, uključujući `UPDATE
+lower(trim)`, zamenu indeksa i `CHECK`, i nije hard stop. Svaka druga izmena podataka
+ili kolona jeste hard stop. Polazno stanje: 73 testa.
+
+| Gate | Zadatak | Agent | Gate komanda | Stanje |
+|---|---|---|---|---|
+| 1 | `StaffEmail.Normalize` (`Trim` + `ToLowerInvariant`) u `AuthService.LoginAsync`, `TenantBootstrap.RunAsync` i `DevDataSeed`. Prazan email u servisu daje 401, a ne `NullReferenceException`. Provera da su owner i worker različiti radi nad normalizovanim vrednostima. | `backend-dev` | hook (build + svi testovi), 73/73 | ✅ |
+| 2 | `AppDbContext`: unique indeks na `Email` umesto `(TenantId, Email)` i `HasCheckConstraint` `"Email" = lower(btrim("Email"))`. Migracija `MakeStaffEmailGloballyUnique`: prvo `UPDATE`, pa indeks i `CHECK`. `Down()` vraća sve na staro. | `backend-dev` | hook, pa `docker compose up --build -d` i `\d "Users"` u psql-u (unique indeks na `Email`, `CHECK` postoji, stari indeks ne postoji) | ✅ |
+| 3 | `StaffEmailUniquenessTests.cs`: isti email u drugom tenantu daje `23505`; upis `OWNER@…` mimo aplikacije daje `23514`; bootstrap sa `OWNER@…` vraća `EmailAlreadyExists`; login sa `OWNER@…` i sa razmacima daje 200; ispravan email koji ne postoji daje 401; `null` email preko HTTP-a daje 400 (validacija `[ApiController]`); `""` i email od samih razmaka daju 401 (zaštita u servisu); nikad 500; bootstrap sa owner `a@x.rs` i worker `" A@x.rs "` vraća `InvalidConfiguration`. **Ispravka (2026-11-12, nalaz reviewer-a):** prvobitni kriterijum „`null` email daje 401” bio je pogrešan, jer validacija modela odbija `null` sa 400 pre poziva servisa. **Druga ispravka (Gate 3, empirijski):** `""` prolazi validaciju modela i dobija 401 iz servisa. Ranija tvrdnja da i `""` daje 400 nije bila proverena. | `tester` | hook, 73 + 15 = 88, svi zeleni | ✅ |
+| 4 | Pravi HTTP na `localhost:8080`: `POST /auth/login` sa `owner@devwash.local`, sa `OWNER@devwash.local` i sa `" owner@devwash.local "`. | orchestrator | sva tri vraćaju 200 | ✅ |
+
+**Status po gate-ovima:**
+
+- **Gate 1 ✅ (2026-11-12):** dodat je nov `Modules/Auth/StaffEmail.cs` i
+  normalizacija emaila u `AuthService.LoginAsync` (prazan email daje 401 pre upita),
+  `TenantBootstrap` (normalizacija posle validacije, a i provera da su owner i worker
+  različiti radi nad normalizovanim vrednostima) i `DevDataSeed`.
+  - Prvi hook je bio `FAIL` (50/73). Uzrok je bio fixture `TestData.cs:124`, koji je
+    upisivao email sa velikim slovom (`Owner-…`). `tester` je promenio samo tu liniju
+    (email malim slovima), bez izmena asertacija.
+  - Reviewer je dao 2 nalaza:
+    - Poređenje owner/worker emaila bez `Trim` dovodilo je do neuhvaćenog
+      `DbUpdateException`. Ispravljeno.
+    - Kriterijum „`null` email daje 401” je bio pogrešan, jer `[ApiController]`
+      vraća 400 pre poziva servisa. Kriterijumi za Gate 1 i Gate 3 su ispravljeni.
+
+    Posle ispravki: `ODOBRENO`.
+  - Konačan hook: `PASS` (build 0/0, 73/73).
+- **Gate 2 ✅ (2026-11-12):** migracija `20261112023544_MakeStaffEmailGloballyUnique`.
+  - `Up`: UPDATE na `lower(btrim)`, brisanje `IX_Users_TenantId_Email`, unique
+    `IX_Users_Email` i `CK_Users_Email_Normalized`.
+  - `Down`: vraća stari indeks i uklanja `CHECK`. UPDATE se namerno ne vraća.
+  - EF nije generisao nijednu drugu promenu.
+  - Hook: `PASS` (build 0/0, 73/73).
+  - Dev baza (`docker compose up --build -d`): migracija je primenjena, `/health`
+    vraća 200. `\d "Users"` pokazuje samo `PK_Users`, `IX_Users_Email` (UNIQUE) i
+    `CK_Users_Email_Normalized`. Emailovi su `owner@devwash.local` i
+    `worker@devwash.local`.
+  - Reviewer: `ODOBRENO`, bez nalaza. Potvrdio je redosled operacija, a i da bi
+    duplikat oborio celu migraciju u transakciji, glasno.
+  - **Uočeno, van opsega:** `Users` nema strani ključ na `Tenants`. Upisano je u
+    otvorene nalaze.
+- **Gate 3 ✅ (2026-11-12):** nov `StaffEmailUniquenessTests.cs` sa 15 testova.
+  Produkcioni kod nije menjan.
+  - Pokriveno: `23505` na `IX_Users_Email` za isti email u drugom tenantu; `23514` na
+    `CK_Users_Email_Normalized` za velika slova i za razmake, sa lowercase blizancem i
+    bez njega; bootstrap (`EmailAlreadyExists` bez kreiranja ičega, `InvalidConfiguration`
+    za owner = worker posle normalizacije, normalizovano čuvanje); login (velika slova i
+    razmaci daju 200, nepostojeći email 401, `null` 400, `""` i sami razmaci 401).
+  - Prvi hook je bio `FAIL` (86/87): test je očekivao 400 za `""`, a stvarno je 401.
+    Kriterijum je ispravljen prema empirijskom rezultatu (vidi tabelu). Test tvrdi
+    tačno 401 i dodat je slučaj sa samim razmacima.
+  - Konačan hook: `PASS` (build 0/0, 88/88).
+  - Reviewer: `ODOBRENO`, bez nalaza. Napomena: bootstrap testovi porede broj
+    tenanata pre i posle, što je sigurno dok su sve test klase u `ApiCollection`
+    (serijsko izvršavanje). Testovi pored toga proveravaju i odsustvo konkretnog
+    sluga i emaila.
+- **Gate 4 ✅ (2026-11-12):** pravi `POST /auth/login` na `localhost:8080` (Docker,
+  build iz Gate 2) sa lozinkom `Owner123!`:
+  - `owner@devwash.local`, `OWNER@devwash.local` i `" owner@devwash.local "` vraćaju 200.
+  - Dodatno: `""` 401, `"   "` 401, `nobody@devwash.local` 401, `null` 400. Nijedan 500.
+
+## Sprint A2 — plan po gate-ovima
+
+Petar je odobrio plan 2026-12-22 (ADR-032). Grana je `sprint/A2`, iz
+`sprint/t2-staff-email`. Polazno stanje: 88 testova. Svaki gate prolazi kroz hook i
+`reviewer`. Filteri ispod se pokreću sa `dotnet test --filter` iz `backend/`, a
+Playwright sa `pnpm exec playwright test` iz `web/`.
+
+Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekivanja u
+`CreateReservationTests.cs:35` i `:40` (`Pending` → `Confirmed`); paketi
+`@playwright/test`, `qrcode`, `@types/qrcode`.
+
+| Gate | Zadatak | Agent | Gate komanda | Stanje |
+|---|---|---|---|---|
+| 0 | Priprema: spajanje `origin/main`, dozvole, guard, novi agenti, `CLAUDE.md`, plan, ADR-032, ideje. | orchestrator | CI na PR-u zelen (88 testova); provera guard-a 26/26 | u toku |
+| 1 | Sesija na tabletu: osvežavanje tokena u svim pozivima terminala, istovremeni pozivi ne odjavljuju, prijava duža od 24 h. Uvodi se Playwright. | `frontend-dev` | `playwright test session` | |
+| 2 | Bez dvostrukih rezervacija: zaključavanje reda boksa u transakciji, online odmah `Confirmed`, `NoShow` oslobađa termin. | `backend-dev`, `tester` | `~Concurrency`: 10 istovremenih zahteva daje jedan 201 i devet 409 | |
+| 3 | `Worker` i PIN (API): upravljanje samo za vlasnika, `POST /terminal/session`. | `backend-dev`, `tester` | `~WorkerPin`: pogrešan PIN 401, zaključavanje posle 5, tuđi radnik 404, PIN se ne vraća | |
+| 4 | `Wash` i `AuditLog` (API): početak i kraj pranja, ista transakcija, bez duplikata. | `backend-dev`, `tester` | `~Wash`, pa pravi HTTP na `localhost:8080` | |
+| 5 | Ispravke (API): izmena cene, storno, „nije došao“; `PATCH status` ne može da završi pranje; telefonska rezervacija bez obaveznog emaila. | `backend-dev`, `tester` | `~Audit`: svaka izmena ima staru i novu vrednost | |
+| 6 | Izolacija i uloge za sve staff endpointe, stare i nove; kupčev token dobija 403. | `tester` | `~TenantIsolation` i `~Roles` | |
+| 7 | Stranica „Radnici“ za vlasnika: dodavanje, PIN, isključivanje. | `frontend-dev` | `playwright test workers` | |
+| 8 | Terminal, prikaz dana: teme, strelice, kalendar, „Danas“, najmanje 56 px. | `frontend-dev` | `playwright test terminal-day` na 1280×800 i 800×1280, pa `design-reviewer` | |
+| 9 | Terminal, početak pranja: pločice, krugovi radnika, PIN, odjava posle 2 min. | `frontend-dev` | `playwright test wash-start`: dva radnika zaredom, svako pranje na pravo ime | |
+| 10 | Terminal, kraj: naplata, ispravka cene, storno, rad bez interneta. | `frontend-dev` | `playwright test wash-finish`, sa prekidom mreže i bez duplikata | |
+| 11 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | |
+
+**Status po gate-ovima:**
 
 ## Predlozi zadataka za naredne sprintove
 
@@ -118,7 +325,7 @@ upisuje u `.claude/state/gate-<agent>.txt`.
 
 ## Šta nedostaje za A2 i A3 (iz pregleda koda)
 
-Odluke koje treba doneti pre početka A2:
+Odluke su donete 2026-12-22 (ADR-032). Spisak ostaje kao opis polaznog stanja:
 
 - **Model „pranja".** Danas postoji samo `Reservation`. Plan traži unos pranja
   sa tablicom, uslugom, cenom, načinom plaćanja i radnikom. Odluka: proširiti
@@ -165,12 +372,51 @@ Referentni obrazac: booking flow (`web/app/book/[slug]/CategoryStep.tsx:61-63`, 
 - Ostatak P3: inline `toLocaleDateString("sr-Latn-RS", …)` umesto `formatDateSr`
   u `ReservationsView.tsx`, `StatsView.tsx` i `TerminalView.tsx`.
 
+### Iz revizije `IgnoreQueryFilters()` (pilot sprint, Gate 3, 2026-11-12)
+
+Nijedno odstupanje danas ne otvara put za curenje između tenanta. Tabela je u sekciji
+probnog sprinta.
+
+- **T1 — `GET /tenants`** (`TenantsController.cs:14`) je anoniman, nema rate limit i
+  vraća Id, Name i Slug svih aktivnih tenanta. Podaci tenanta ne cure, ali je to
+  javni spisak perionica, što liči na odloženi marketplace. Treba odlučiti da li
+  endpoint ostaje. **Provereno 2026-11-12:** koristi ga samo landing strana
+  `web/app/page.tsx:14` (server-side fetch, `cache: "no-store"`). Ona prikazuje
+  `WashList` sa linkovima `/book/{slug}`, a od polja koristi `id`, `name` i `slug`.
+  Odluka je na Petru.
+- **T2 — Login baca 500 ako isti email postoji u dva tenanta** (`AuthService.cs:17-18`).
+  Login traži korisnika sa `SingleOrDefaultAsync(u => u.Email == …)` preko svih
+  tenanata, a jedinstveni indeks je samo `(TenantId, Email)` (`AppDbContext.cs:63`).
+  Izuzetak se ne hvata. Danas to sprečava samo provera u `TenantBootstrap` (:100–102).
+  To je greška ispravnosti, a ne curenje. **Odluka (Petar, 2026-11-12):** email
+  osoblja postaje globalno jedinstven, vidi ADR-031 (predlog). Dev baza je
+  proverena: 2 korisnika, 0 duplikata (ni tačnih ni posle `lower()`), 0 emailova sa
+  velikim slovima.
+- **T3 — Walk-in ide kroz `IgnoreQueryFilters()` u JWT toku** (`ReservationsController.cs`
+  :375, 380, 396, 452, kroz `CreateReservationCoreAsync`). Svaki upit ima eksplicitan
+  `TenantId`, ali je pravilo iz CLAUDE.md prekršeno. Već je planiran poseban zadatak po
+  pravilu plan → potvrda → kod.
+- **T4 — Provera konflikta bez `TenantId`** (`ReservationsController.cs:387`). Bezbedno
+  je, jer je bay prethodno potvrđen u tenantu i vraća se samo bool. Predlog je dodati
+  `r.TenantId == tenantId`, u istom zadatku kao T3.
+- **T5 — `POST /auth/refresh`** (`AuthService.cs:39`) traži korisnika po tokenu preko svih
+  tenanata, što je bezbedno, jer je token slučajan GUID. Endpoint nema rate limit.
+  Izuzetak treba dokumentovati.
+- **T6 — Dozvoljeni izuzeci koje treba dokumentovati:** globalne provere jedinstvenosti
+  u `TenantBootstrap.cs:91` i `:101` (samo CLI).
+- **T8 — `Users` nema strani ključ na `Tenants`** (uočeno u T2 Gate 2,
+  2026-11-12). `User.TenantId` nije vezan FK-om, pa baza ne sprečava korisnika sa
+  nepostojećim tenantom. Treba ga rešiti u sprintu za lokacije, zajedno sa
+  kompozitnim FK-om `Users(LocationId, TenantId)` iz ADR-031.
+- **T7 — `FindAsync` u `CustomerAuthController.cs`** (:159, 173, 196, 229) nad
+  `CustomerAccount`. Taj entitet nije `ITenantScoped`, pa curenja nema, ali je to
+  suprotno pravilu „uvek `FirstOrDefaultAsync`".
+
 ---
 
 ## Otvorena pitanja
 
-- **Server za A4.** Kandidati: Oracle Always Free (ARM, traži prilagođen
-  Dockerfile) i Netcup. Odluka pre Sprinta A4.
+- **Server za A4.** Odlučeno 2026-12-22: Netcup VPS (x64). Naručuje Petar do 30. dec.
 - **Resend produkcija (A4).** Emailovi završavaju u spamu; free plan bez
   verifikovanog domena šalje samo na adresu vlasnika naloga. Potrebna SPF/DKIM
   verifikacija `washbook.tech`.

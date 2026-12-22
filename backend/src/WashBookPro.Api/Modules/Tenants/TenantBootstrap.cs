@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using WashBookPro.Api.Common.Persistence;
+using WashBookPro.Api.Modules.Auth;
 using WashBookPro.Api.Modules.Auth.Entities;
 using WashBookPro.Api.Modules.Tenants.Entities;
 
@@ -87,6 +88,9 @@ public static class TenantBootstrap
         if (!Validate(options, logger))
             return TenantBootstrapResult.InvalidConfiguration;
 
+        var ownerEmail = StaffEmail.Normalize(options.OwnerEmail);
+        var workerEmail = StaffEmail.Normalize(options.WorkerEmail);
+
         var tenantExists = await db.Tenants
             .IgnoreQueryFilters()
             .AnyAsync(t => t.Slug == options.TenantSlug, cancellationToken);
@@ -99,7 +103,7 @@ public static class TenantBootstrap
 
         var emailExists = await db.Users
             .IgnoreQueryFilters()
-            .AnyAsync(u => u.Email == options.OwnerEmail || u.Email == options.WorkerEmail, cancellationToken);
+            .AnyAsync(u => u.Email == ownerEmail || u.Email == workerEmail, cancellationToken);
 
         if (emailExists)
         {
@@ -124,7 +128,7 @@ public static class TenantBootstrap
         {
             Id = Guid.NewGuid(),
             TenantId = tenant.Id,
-            Email = options.OwnerEmail,
+            Email = ownerEmail,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(options.OwnerPassword),
             Role = "Owner",
             CreatedAt = DateTimeOffset.UtcNow,
@@ -134,7 +138,7 @@ public static class TenantBootstrap
         {
             Id = Guid.NewGuid(),
             TenantId = tenant.Id,
-            Email = options.WorkerEmail,
+            Email = workerEmail,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(options.WorkerPassword),
             Role = "Worker",
             CreatedAt = DateTimeOffset.UtcNow,
@@ -182,7 +186,7 @@ public static class TenantBootstrap
             return false;
         }
 
-        if (string.Equals(options.OwnerEmail, options.WorkerEmail, StringComparison.OrdinalIgnoreCase))
+        if (StaffEmail.Normalize(options.OwnerEmail) == StaffEmail.Normalize(options.WorkerEmail))
         {
             logger.LogError("Bootstrap:OwnerEmail and Bootstrap:WorkerEmail must be different.");
             return false;

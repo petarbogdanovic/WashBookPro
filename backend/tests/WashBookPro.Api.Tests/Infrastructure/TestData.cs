@@ -121,7 +121,7 @@ public sealed class TestData(PostgresFixture fixture)
 
     public async Task<string> CreateUserAsync(Guid tenantId, string role)
     {
-        var email = $"{role}-{Guid.NewGuid():N}@tests.local";
+        var email = $"{role.ToLowerInvariant()}-{Guid.NewGuid():N}@tests.local";
         var user = new User
         {
             Id = Guid.NewGuid(),

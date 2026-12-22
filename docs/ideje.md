@@ -10,9 +10,21 @@ Format: datum, ideja u jednoj rečenici, zašto bi bila korisna.
 
 ## Lista
 
-_(prazno)_
+- **2026-12-22, podusluge:** usluga ima dodatke koji se čekiraju (vosak, usisavanje) i
+  sabiraju na osnovnu cenu. Tačnija statistika i cena koju kupac vidi unapred. U pilotu
+  radnik za dodatak upisuje veću cenu.
+- **2026-12-22, raspored smena:** vlasnik u dashboardu označi ko kog dana radi, a terminal
+  prikazuje samo te radnike. Manje krugova na ekranu i teža zloupotreba tuđeg PIN-a. Prvi
+  kandidat ako pilot pokaže da PIN i presek po radniku nisu dovoljni.
+- **2026-12-22, NFC kartica umesto PIN-a:** radnik prisloni karticu na tablet. Brži unos od
+  PIN-a. Proveriti podršku tableta i browsera.
+- **2026-12-22, otkazivanje linkom iz mejla:** kupac sam otkaže termin, bez poziva. Manje
+  telefoniranja i manje nedolazaka.
+- **2026-12-22, raniji prag za zajedničku platformu:** Petar predlaže 6–7 perionica umesto
+  20–30 iz plana (ADR-029). Odluka se donosi tek kad ih bude 6; do tada važi plan.
 
 ## Pregledi
 
 | Datum pregleda | Odluka |
 |---|---|
+| 2026-12-22 | Pet ideja iz planiranja MVP-a upisano; nijedna ne ulazi u MVP |

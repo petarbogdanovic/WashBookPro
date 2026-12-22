@@ -13,9 +13,13 @@ public class AuthService(AppDbContext db, IConfiguration config) : IAuthService
 {
   public async Task<AuthResponse> LoginAsync(LoginRequest request)
 {
+    var email = StaffEmail.Normalize(request.Email);
+    if (email.Length == 0 || string.IsNullOrEmpty(request.Password))
+        throw new UnauthorizedAccessException("Invalid credentials.");
+
     var user = await db.Users
         .IgnoreQueryFilters()
-        .SingleOrDefaultAsync(u => u.Email == request.Email);
+        .SingleOrDefaultAsync(u => u.Email == email);
 
     if (user is null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
         throw new UnauthorizedAccessException("Invalid credentials.");

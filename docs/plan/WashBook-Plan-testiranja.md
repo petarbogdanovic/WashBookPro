@@ -1,6 +1,6 @@
 # WashBook — Plan testiranja
 
-**Verzija:** 1.0 · **Datum:** 9. novembar 2026 · **Status:** usvojeno
+**Verzija:** 1.1 · **Datum:** 9. novembar 2026, datumi izmenjeni 22. decembra 2026 · **Status:** usvojeno
 **Prateći dokument:** `WashBook-Plan-razvoja.md`
 
 ---
@@ -26,10 +26,10 @@ Testiranje nije samo traženje bagova. Pilot treba da odgovori na šest pitanja.
 | --- | --- | --- | --- |
 | 1 | Automatski testovi | Tokom faze A, pokreću se na svaki push | Ti |
 | 2 | Ručna provera na uređaju | Kraj faze A (sprint A4) | Ti |
-| 3 | Suva proba (B0) | 4. – 15. jan 2027 | Ti i drug |
-| 4 | Pilot B1, samo aplikacija | 18. jan – 7. feb 2027 | Radnici, drug, ti |
-| 5 | Pilot B2, pasivna kamera | 8. feb – 14. mar 2027 | Radnici, drug, ti |
-| 6 | Gate review | 15. mar 2027 | Ti i drug |
+| 3 | Suva proba (B0) | 11. – 17. jan 2027 | Ti i drug |
+| 4 | Pilot B1, samo aplikacija | najranije 25. jan – 14. feb 2027 | Radnici, drug, ti |
+| 5 | Pilot B2, pasivna kamera | 15. feb – 21. mar 2027 | Radnici, drug, ti |
+| 6 | Gate review | 22. mar 2027 | Ti i drug |
 | — | Razgovori sa drugim perionicama | Paralelno, nov – feb | Ti |
 
 ---
@@ -71,7 +71,7 @@ Radi se na **istom tabletu** koji je na perionici, ili na istom modelu.
 
 ---
 
-## 5. Suva proba B0 (4. – 15. januar 2027)
+## 5. Suva proba B0 (11. – 17. januar 2027)
 
 **Ko:** ti i drug, a ako može i jedan radnik.
 **Gde:** na produkcijskom serveru, sa test perionicom. Idealno na samoj lokaciji, van radnog vremena.
@@ -95,7 +95,7 @@ Radi se na **istom tabletu** koji je na perionici, ili na istom modelu.
 
 ---
 
-## 6. Pilot B1: samo aplikacija (18. jan – 7. feb 2027)
+## 6. Pilot B1: samo aplikacija (najranije 25. jan – 14. feb 2027)
 
 ### Pre početka
 
@@ -146,7 +146,7 @@ Razgovaraj **bez vlasnika u prostoriji**, jer radnici inače neće reći istinu 
 
 ---
 
-## 7. Pilot B2: pasivna kamera (8. feb – 14. mar 2027)
+## 7. Pilot B2: pasivna kamera (15. feb – 21. mar 2027)
 
 Kamera **samo beleži** tablice. U aplikaciji nema novog ekrana. Cilj je da se izmeri da li kamera radi i koliko otkriva, pre nego što se uloži u integraciju.
 
@@ -187,7 +187,7 @@ Kamera **samo beleži** tablice. U aplikaciji nema novog ekrana. Cilj je da se i
 
 ---
 
-## 8. Gate review (15. mart 2027)
+## 8. Gate review (22. mart 2027)
 
 Ti i drug, sat vremena. Prolazite kroz sve hipoteze iz poglavlja 1 i donosite odluku.
 
