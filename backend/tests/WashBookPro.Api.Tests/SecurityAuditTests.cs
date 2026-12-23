@@ -57,7 +57,8 @@ public sealed class SecurityAuditTests(PostgresFixture fixture)
         Assert.Null(row.OldValue);
         Assert.Null(row.Reason);
         var value = JsonDocument.Parse(row.NewValue!).RootElement;
-        Assert.Equal(["lockedUntil"], value.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["lockedUntil", "lockoutCount"], value.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(1, value.GetProperty("lockoutCount").GetInt32());
         var stored = await s.QueryAsync(db =>
             db.Workers.IgnoreQueryFilters().SingleAsync(w => w.Id == victim, Ct));
         Assert.Equal(stored.LockedUntil, value.GetProperty("lockedUntil").GetDateTimeOffset());

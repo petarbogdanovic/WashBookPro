@@ -45,6 +45,13 @@ public class TenantsController(AppDbContext db, ITenantContext tenantContext, IA
             .Where(h => h.TenantId == tenant.Id)
             .ToListAsync();
 
+        // The version only: the image has its own endpoint.
+        var logoVersion = await db.TenantLogos
+            .IgnoreQueryFilters()
+            .Where(l => l.TenantId == tenant.Id)
+            .Select(l => l.Version)
+            .FirstOrDefaultAsync();
+
         return Ok(new
         {
             tenant.Id,
@@ -55,6 +62,8 @@ public class TenantsController(AppDbContext db, ITenantContext tenantContext, IA
             OpeningTime = tenant.OpeningTime?.ToString("HH:mm", CultureInfo.InvariantCulture),
             ClosingTime = tenant.ClosingTime?.ToString("HH:mm", CultureInfo.InvariantCulture),
             OpeningHours = OpeningHours.Week(tenant, hours),
+            tenant.BrandColor,
+            LogoVersion = logoVersion,
         });
     }
 

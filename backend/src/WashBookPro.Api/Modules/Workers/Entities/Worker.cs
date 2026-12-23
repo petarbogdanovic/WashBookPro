@@ -14,6 +14,9 @@ public class Worker : ITenantScoped
     public string PinHash { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
     public int FailedPinAttempts { get; set; }
+    // Wrong PINs that a correct one does not clear (ADR-032), and when the last one was.
+    public int TotalFailedPinAttempts { get; set; }
+    public DateTimeOffset? LastFailedPinAt { get; set; }
     // End of the last lockout; it stays after the lockout is over.
     public DateTimeOffset? LockedUntil { get; set; }
     // Lockouts in a row (ADR-032). Time alone does not clear it.

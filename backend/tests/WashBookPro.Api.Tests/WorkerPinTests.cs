@@ -600,7 +600,206 @@ public sealed class WorkerPinTests(PostgresFixture fixture)
         await LockAsync(client, foreign, 300);
     }
 
+    // ---- wrong PINs in total -------------------------------------------------------
+
+    [Fact]
+    public async Task The_fifteenth_wrong_pin_locks_even_with_correct_ones_between()
+    {
+        var clock = new ManualTimeProvider();
+        using var factory = LockoutFactory(clock);
+        var tenant = await _data.CreateTenantAsync();
+        var workerId = await CreateWorkerAsync(tenant, "Marko");
+        using var client = factory.CreateClient();
+        await SignInAsync(client, tenant, "Worker");
+
+        await MistakesAsync(client, workerId, 12);
+        // What is left in total is now less than what is left in a row.
+        await AssertWrongAsync(await StartSessionAsync(client, workerId, WrongPin), 2);
+        await AssertWrongAsync(await StartSessionAsync(client, workerId, WrongPin), 1);
+        await AssertLockedAsync(await StartSessionAsync(client, workerId, WrongPin), 300);
+        await AssertLockedAsync(await StartSessionAsync(client, workerId, Pin), 300);
+
+        var stored = await GetWorkerAsync(workerId);
+        Assert.Equal((0, 0, 1), (stored.TotalFailedPinAttempts, stored.FailedPinAttempts, stored.LockoutCount));
+
+        // The next lockout by the total lasts longer, and each writes its count.
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await MistakesAsync(client, workerId, 14);
+        await AssertLockedAsync(await StartSessionAsync(client, workerId, WrongPin), 900);
+
+        using var scope = fixture.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var rows = await db.AuditLogs.IgnoreQueryFilters()
+            .Where(a => a.EntityId == workerId)
+            .OrderBy(a => a.At)
+            .ToListAsync(Ct);
+        Assert.All(rows, row => Assert.Equal(("worker.locked", tenant.Id), (row.Action, row.TenantId)));
+        Assert.Equal([1, 2], rows.Select(row =>
+            JsonDocument.Parse(row.NewValue!).RootElement.GetProperty("lockoutCount").GetInt32()));
+    }
+
+    [Fact]
+    public async Task Fourteen_wrong_pins_with_correct_ones_between_do_not_lock()
+    {
+        var clock = new ManualTimeProvider();
+        using var factory = LockoutFactory(clock);
+        var tenant = await _data.CreateTenantAsync();
+        var workerId = await CreateWorkerAsync(tenant, "Marko");
+        using var client = factory.CreateClient();
+        await SignInAsync(client, tenant, "Worker");
+
+        await MistakesAsync(client, workerId, 14);
+
+        Assert.Equal(HttpStatusCode.OK, (await StartSessionAsync(client, workerId, Pin)).StatusCode);
+        var stored = await GetWorkerAsync(workerId);
+        Assert.Equal((14, 0, 0), (stored.TotalFailedPinAttempts, stored.FailedPinAttempts, stored.LockoutCount));
+        Assert.Null(stored.LockedUntil);
+    }
+
+    // The day is counted from the last wrong PIN, not from the correct ones after it.
+    [Theory]
+    [InlineData(24 * 3600 - 1, 14)]
+    [InlineData(24 * 3600, 0)]
+    public async Task Correct_pin_forgets_the_total_a_day_after_the_last_wrong_one(int seconds, int total)
+    {
+        var clock = new ManualTimeProvider();
+        using var factory = LockoutFactory(clock);
+        var tenant = await _data.CreateTenantAsync();
+        var workerId = await CreateWorkerAsync(tenant, "Marko");
+        using var client = factory.CreateClient();
+        await SignInAsync(client, tenant, "Worker");
+        await MistakesAsync(client, workerId, 14);
+
+        clock.Advance(TimeSpan.FromHours(12));
+        await SignInAsync(client, tenant, "Worker");
+        Assert.Equal(HttpStatusCode.OK, (await StartSessionAsync(client, workerId, Pin)).StatusCode);
+        clock.Advance(TimeSpan.FromSeconds(seconds) - TimeSpan.FromHours(12));
+        await SignInAsync(client, tenant, "Worker");
+        Assert.Equal(HttpStatusCode.OK, (await StartSessionAsync(client, workerId, Pin)).StatusCode);
+
+        Assert.Equal(total, (await GetWorkerAsync(workerId)).TotalFailedPinAttempts);
+    }
+
+    [Fact]
+    public async Task An_occasional_mistake_with_a_quiet_day_after_it_never_adds_up()
+    {
+        var clock = new ManualTimeProvider();
+        using var factory = LockoutFactory(clock);
+        var tenant = await _data.CreateTenantAsync();
+        var workerId = await CreateWorkerAsync(tenant, "Marko");
+        using var client = factory.CreateClient();
+        await SignInAsync(client, tenant, "Worker");
+
+        for (var day = 0; day < 20; day++)
+        {
+            await MistakesAsync(client, workerId, 1);
+            clock.Advance(TimeSpan.FromHours(25));
+            await SignInAsync(client, tenant, "Worker");
+            Assert.Equal(HttpStatusCode.OK, (await StartSessionAsync(client, workerId, Pin)).StatusCode);
+            Assert.Equal(0, (await GetWorkerAsync(workerId)).TotalFailedPinAttempts);
+        }
+    }
+
+    [Fact]
+    public async Task A_new_pin_forgets_the_total()
+    {
+        var clock = new ManualTimeProvider();
+        using var factory = LockoutFactory(clock);
+        var tenant = await _data.CreateTenantAsync();
+        var workerId = await CreateWorkerAsync(tenant, "Marko");
+        using var client = factory.CreateClient();
+        await SignInAsync(client, tenant, "Owner");
+        await MistakesAsync(client, workerId, 14);
+
+        var change = await client.PutAsJsonAsync($"/workers/{workerId}/pin", new { pin = "7350" }, Ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, change.StatusCode);
+        var stored = await GetWorkerAsync(workerId);
+        Assert.Equal(0, stored.TotalFailedPinAttempts);
+        Assert.Null(stored.LastFailedPinAt);
+        await AssertWrongAsync(await StartSessionAsync(client, workerId, WrongPin), 4);
+    }
+
+    [Fact]
+    public async Task A_lockout_by_five_in_a_row_forgets_the_total()
+    {
+        var clock = new ManualTimeProvider();
+        using var factory = LockoutFactory(clock);
+        var tenant = await _data.CreateTenantAsync();
+        var workerId = await CreateWorkerAsync(tenant, "Marko");
+        using var client = factory.CreateClient();
+        await SignInAsync(client, tenant, "Worker");
+        await MistakesAsync(client, workerId, 8);
+
+        await LockAsync(client, workerId, 300);
+
+        Assert.Equal(0, (await GetWorkerAsync(workerId)).TotalFailedPinAttempts);
+    }
+
+    [Fact]
+    public async Task Parallel_wrong_pins_at_the_fifteenth_lock_once()
+    {
+        var clock = new ManualTimeProvider();
+        using var factory = LockoutFactory(clock);
+        var tenant = await _data.CreateTenantAsync();
+        var workerId = await CreateWorkerAsync(tenant, "Marko");
+        using var client = factory.CreateClient();
+        await SignInAsync(client, tenant, "Worker");
+        await MistakesAsync(client, workerId, 14);
+
+        var responses = await Task.WhenAll(
+            Enumerable.Range(0, 10).Select(_ => StartSessionAsync(client, workerId, WrongPin)));
+
+        foreach (var response in responses)
+            await AssertLockedAsync(response, 300);
+        var stored = await GetWorkerAsync(workerId);
+        Assert.Equal((0, 1), (stored.TotalFailedPinAttempts, stored.LockoutCount));
+        using var scope = fixture.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(1, await db.AuditLogs.IgnoreQueryFilters().CountAsync(a => a.EntityId == workerId, Ct));
+    }
+
+    [Fact]
+    public async Task The_total_of_one_worker_does_not_affect_others()
+    {
+        var clock = new ManualTimeProvider();
+        using var factory = LockoutFactory(clock);
+        var a = await _data.CreateTenantAsync();
+        var b = await _data.CreateTenantAsync();
+        var guessed = await CreateWorkerAsync(a, "Marko");
+        var colleague = await CreateWorkerAsync(a, "Ana");
+        var foreign = await CreateWorkerAsync(b, "Marko");
+        using var client = factory.CreateClient();
+        await SignInAsync(client, a, "Worker");
+
+        await MistakesAsync(client, guessed, 14);
+        await AssertLockedAsync(await StartSessionAsync(client, guessed, WrongPin), 300);
+
+        foreach (var id in new[] { colleague, foreign })
+        {
+            var stored = await GetWorkerAsync(id);
+            Assert.Equal((0, 0), (stored.TotalFailedPinAttempts, stored.FailedPinAttempts));
+            Assert.Null(stored.LastFailedPinAt);
+            Assert.Null(stored.LockedUntil);
+        }
+
+        await AssertWrongAsync(await StartSessionAsync(client, colleague, WrongPin), 4);
+        await SignInAsync(client, b, "Worker");
+        await AssertWrongAsync(await StartSessionAsync(client, foreign, WrongPin), 4);
+    }
+
     // ---- helpers -------------------------------------------------------------------
+
+    // Wrong PINs that never make five in a row: a correct one follows every four.
+    private static async Task MistakesAsync(HttpClient client, Guid workerId, int count)
+    {
+        for (var i = 1; i <= count; i++)
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await StartSessionAsync(client, workerId, WrongPin)).StatusCode);
+            if (i % 4 == 0)
+                Assert.Equal(HttpStatusCode.OK, (await StartSessionAsync(client, workerId, Pin)).StatusCode);
+        }
+    }
 
     // These tests send more attempts than the terminal rate limit allows in a minute.
     private WebApplicationFactory<Program> LockoutFactory(TimeProvider clock) =>

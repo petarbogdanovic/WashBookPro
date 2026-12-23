@@ -124,7 +124,7 @@ export function bookingReducer(state: BookingState, action: BookingAction): Book
                 ...state,
                 step: 2,
                 slot: undefined,
-                slotTakenNotice: "Termin koji ste izabrali je upravo zauzet. Izaberite drugi termin.",
+                slotTakenNotice: "Termin koji ste izabrali više nije dostupan. Izaberite drugi termin.",
                 availabilityRefreshToken: state.availabilityRefreshToken + 1,
             };
         case "ADVANCE": {

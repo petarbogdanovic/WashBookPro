@@ -164,7 +164,8 @@ internal static class DailyAttention
     }
 
     // Reservations of the day that were marked as no-show, or cancelled once their time
-    // had come. When that happened is known only from the audit log.
+    // had come or, by anyone but the owner, earlier on that day. When and by whom is known
+    // only from the audit log.
     private static async Task AddReservationsAsync(
         AppDbContext db, DateTime start, DateTime end, List<AttentionItem> items)
     {
@@ -193,6 +194,8 @@ internal static class DailyAttention
                 a.EntityId,
                 a.At,
                 a.NewValue,
+                a.ActorWorkerId,
+                a.ActorUserId,
                 Worker = db.Workers
                     .Where(w => w.Id == a.ActorWorkerId)
                     .Select(w => new NamedRef(w.Id, w.Name))
@@ -200,17 +203,40 @@ internal static class DailyAttention
             })
             .ToListAsync();
 
+        // The owner's account without a PIN is the owner.
+        var userIds = rows.Select(a => a.ActorUserId).OfType<Guid>().Distinct().ToList();
+        var owners = (await db.Users.Where(u => userIds.Contains(u.Id) && u.Role == "Owner")
+            .Select(u => u.Id).ToListAsync()).ToHashSet();
+
         foreach (var r in reservations)
         {
             var change = rows
                 .Where(a => a.EntityId == r.Id && Values(a.NewValue)["status"].GetInt32() == (int)r.Status)
                 .MaxBy(a => a.At);
-            var cancelled = r.Status == ReservationStatus.Cancelled;
-            // A cancellation without a known time, or before the start, is not suspicious.
-            if (cancelled && !(change?.At > r.StartsAt)) continue;
+            var kind = "no_show";
+            var detail = "";
+            if (r.Status == ReservationStatus.Cancelled)
+            {
+                // A cancellation without a known time is not suspicious.
+                if (change is null) continue;
+                if (change.At > r.StartsAt)
+                {
+                    kind = "cancelled_after_start";
+                }
+                else if (BelgradeDay.DateOf(change.At) == BelgradeDay.DateOf(r.StartsAt)
+                    && !(change.ActorWorkerId is null && change.ActorUserId is { } userId && owners.Contains(userId)))
+                {
+                    kind = "cancelled_same_day";
+                    detail = $", otkazano u {Term(change.At)}";
+                }
+                else
+                {
+                    continue;
+                }
+            }
 
             items.Add(new AttentionItem(
-                cancelled ? "cancelled_after_start" : "no_show",
+                kind,
                 change?.At ?? r.StartsAt,
                 null,
                 r.Id,
@@ -218,7 +244,7 @@ internal static class DailyAttention
                 r.CustomerName,
                 r.CustomerPhone,
                 change?.Worker,
-                $"Termin u {Term(r.StartsAt)}. Usluga: {r.ServiceName}."));
+                $"Termin u {Term(r.StartsAt)}{detail}. Usluga: {r.ServiceName}."));
         }
     }
 

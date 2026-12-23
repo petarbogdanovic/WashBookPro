@@ -313,6 +313,26 @@ test("a limited booking at a wash without a phone offers no call", async ({ page
   await expect(alert.getByRole("link")).toHaveCount(0);
 });
 
+test("a time that can no longer be booked sends the customer back to pick another", async ({ page }) => {
+  await mockApi(page);
+  await page.route(`${API}/reservations`, (route) => {
+    if (route.request().method() === "OPTIONS") return route.fallback();
+    return route.fulfill({ status: 409, json: { error: "Termin nije dostupan." }, headers: CORS });
+  });
+  await open(page);
+  await page.getByRole("button", { name: /Kombi — obično pranje/ }).click();
+  await dayCell(page, "2026-12-28").click();
+  await times(page).click();
+  await fillCustomer(page, "Marko Marković", "marko@example.com");
+  await page.getByRole("button", { name: "Dalje" }).click();
+  await page.getByRole("button", { name: "Potvrdi rezervaciju" }).click();
+
+  await expect(
+    page.getByText("Termin koji ste izabrali više nije dostupan. Izaberite drugi termin.").filter({ visible: true }),
+  ).toBeVisible();
+  await expect(times(page)).toHaveCount(1);
+});
+
 test("a name or a plate with a link or an address does not go on", async ({ page }) => {
   const api = await mockApi(page);
   await open(page);

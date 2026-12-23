@@ -76,21 +76,31 @@ public class TerminalController(
         {
             worker.FailedPinAttempts = 0;
             if (worker.LockedUntil <= now - WorkerPin.LockoutMemory) worker.LockoutCount = 0;
+            if (worker.LastFailedPinAt <= now - WorkerPin.FailedAttemptMemory) worker.TotalFailedPinAttempts = 0;
         }
-        else if (++worker.FailedPinAttempts >= WorkerPin.MaxFailedAttempts)
+        else
         {
-            // Postgres keeps microseconds; anything finer would make the audit row differ.
-            var lockedUntil = now + WorkerPin.LockDuration(++worker.LockoutCount);
-            worker.LockedUntil = lockedUntil.AddTicks(-(lockedUntil.Ticks % TimeSpan.TicksPerMicrosecond));
+            worker.FailedPinAttempts++;
+            worker.TotalFailedPinAttempts++;
+            worker.LastFailedPinAt = ToMicroseconds(now);
 
-            // One row per lockout: later attempts return above, under the same row lock.
-            audit.Add(
-                nameof(Worker),
-                worker.Id,
-                "worker.locked",
-                oldValue: null,
-                newValue: new { worker.LockedUntil },
-                asAccount: true);
+            if (AttemptsLeft(worker) <= 0)
+            {
+                worker.LockedUntil = ToMicroseconds(now + WorkerPin.LockDuration(++worker.LockoutCount));
+                worker.TotalFailedPinAttempts = 0;
+                // Locked by the total in the middle of a run: the run is over too, so all
+                // attempts are there again after the lockout.
+                if (worker.FailedPinAttempts < WorkerPin.MaxFailedAttempts) worker.FailedPinAttempts = 0;
+
+                // One row per lockout: later attempts return above, under the same row lock.
+                audit.Add(
+                    nameof(Worker),
+                    worker.Id,
+                    "worker.locked",
+                    oldValue: null,
+                    newValue: new { worker.LockedUntil, worker.LockoutCount },
+                    asAccount: true);
+            }
         }
 
         // Before any response: a failed attempt has to stay counted.
@@ -104,13 +114,22 @@ public class TerminalController(
                 : StatusCode(StatusCodes.Status403Forbidden, new
                 {
                     error = WrongPinError,
-                    attemptsLeft = WorkerPin.MaxFailedAttempts - worker.FailedPinAttempts,
+                    attemptsLeft = AttemptsLeft(worker),
                 });
         }
 
         var (token, expiresAt) = authService.CreateTerminalToken(userId, tenantId, worker.Id);
         return Ok(new TerminalSessionResponse(token, expiresAt, new TerminalWorkerResponse(worker.Id, worker.Name)));
     }
+
+    // What is left before either count locks.
+    private static int AttemptsLeft(Worker worker) => Math.Min(
+        WorkerPin.MaxFailedAttempts - worker.FailedPinAttempts,
+        WorkerPin.MaxTotalFailedAttempts - worker.TotalFailedPinAttempts);
+
+    // Postgres keeps microseconds; anything finer would make the audit row differ.
+    private static DateTimeOffset ToMicroseconds(DateTimeOffset value) =>
+        value.AddTicks(-(value.Ticks % TimeSpan.TicksPerMicrosecond));
 
     private ObjectResult Locked(TimeSpan remaining) =>
         StatusCode(StatusCodes.Status429TooManyRequests, new

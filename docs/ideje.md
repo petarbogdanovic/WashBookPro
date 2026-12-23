@@ -24,6 +24,8 @@ Format: datum, ideja u jednoj rečenici, zašto bi bila korisna.
   20–30 iz plana (ADR-029). Odluka se donosi tek kad ih bude 6; do tada važi plan.
 - **2026-12-23, neradni datumi:** vlasnik označi pojedinačan datum (praznik, godišnji) kao zatvoren.
   U A3 postoji samo radno vreme po danima u nedelji, pa se za praznik dan privremeno zatvara.
+- **2026-12-23, redizajn sajta (početna strana):** ceo sajt se radi iznova, za vlasnike perionica.
+  Nije prioritet za pilot, jer kupci dolaze preko QR koda i linka pravo na zakazivanje.
 
 ## Pregledi
 

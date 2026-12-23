@@ -104,6 +104,8 @@ public class WorkersController(AppDbContext db, ITenantContext tenantContext, Ti
             .ExecuteUpdateAsync(set => set
                 .SetProperty(w => w.PinHash, pinHash)
                 .SetProperty(w => w.FailedPinAttempts, 0)
+                .SetProperty(w => w.TotalFailedPinAttempts, 0)
+                .SetProperty(w => w.LastFailedPinAt, (DateTimeOffset?)null)
                 .SetProperty(w => w.LockedUntil, (DateTimeOffset?)null)
                 .SetProperty(w => w.LockoutCount, 0));
 

@@ -5,6 +5,13 @@ public static class WorkerPin
     public const int Length = 4;
     public const int MaxFailedAttempts = 5;
 
+    // Wrong PINs that lock even with correct ones in between, or a colleague would have
+    // a few guesses after every sign-in of the worker.
+    public const int MaxTotalFailedAttempts = 15;
+
+    // How long after the last wrong PIN a correct one forgets the total.
+    public static readonly TimeSpan FailedAttemptMemory = TimeSpan.FromHours(24);
+
     // How long after the end of a lockout a correct PIN forgets the lockouts before it.
     // Not sooner, or every sign-in of the worker would give a guesser a fresh start.
     public static readonly TimeSpan LockoutMemory = TimeSpan.FromHours(24);
