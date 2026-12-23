@@ -5,7 +5,10 @@ using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using WashBookPro.Api.Common.Persistence;
+using WashBookPro.Api.Modules.Reports.Entities;
 using WashBookPro.Api.Modules.Reservations.Entities;
+using WashBookPro.Api.Modules.Tenants.Entities;
+using WashBookPro.Api.Modules.Washes.Entities;
 using WashBookPro.Api.Tests.Infrastructure;
 using Xunit;
 
@@ -105,7 +108,15 @@ public sealed class TenantIsolationEndpointsTests(PostgresFixture fixture)
     {
         using var a = await SignedInAsync(Caller.Owner);
         using var b = await SignedInAsync(Caller.Owner);
-        await b.ReserveAsync(ReservationStatus.Completed);
+        var completed = await b.ReserveAsync(ReservationStatus.Completed);
+        // Completed work and money come from the washes: without one, a leak would not show.
+        await b.ExecuteAsync(db => db.Washes.Add(new Wash
+        {
+            Id = Guid.NewGuid(), TenantId = b.Tenant.Id, BayId = b.Bay.Id, ServiceId = b.Service.Id,
+            PlateNumber = "NS123AB", StartedByWorkerId = b.WorkerId, StartedAt = completed.StartsAt,
+            CompletedByWorkerId = b.WorkerId, CompletedAt = completed.EndsAt, ListPriceRsd = 1000, PriceRsd = 1000,
+            PaymentMethod = PaymentMethod.Cash,
+        }));
         await a.ReserveAsync();
 
         var plain = await a.Client.GetStringAsync($"/reservations/stats?date={FutureDate}", Ct);
@@ -116,6 +127,7 @@ public sealed class TenantIsolationEndpointsTests(PostgresFixture fixture)
         using var json = JsonDocument.Parse(smuggled);
         Assert.Equal(1, json.RootElement.GetProperty("today").GetProperty("total").GetInt32());
         Assert.Equal(0, json.RootElement.GetProperty("today").GetProperty("completed").GetInt32());
+        Assert.Equal(0, json.RootElement.GetProperty("today").GetProperty("revenueRsd").GetDecimal());
     }
 
     // ---- a tenant named in the request is ignored ----------------------------------
@@ -154,7 +166,16 @@ public sealed class TenantIsolationEndpointsTests(PostgresFixture fixture)
         foreach (var s in new[] { a, b })
         {
             await s.ReserveAsync();
-            await s.StartedAsync();
+            var wash = await s.StartedAsync();
+            var extra = await s.Data.CreateServiceAsync(s.Tenant.Id, 15);
+            Assert.Equal(HttpStatusCode.OK, (await s.AddExtraAsync(wash, extra.Id)).StatusCode);
+            await s.Data.CreateLogoAsync(s.Tenant.Id);
+            await s.ExecuteAsync(db => db.TenantOpeningHours.Add(
+                new TenantOpeningHours { Id = Guid.NewGuid(), TenantId = s.Tenant.Id, Day = 1 }));
+            await s.ExecuteAsync(db => db.CashCounts.Add(new CashCount
+            {
+                Id = Guid.NewGuid(), TenantId = s.Tenant.Id, Date = new DateOnly(2030, 1, 15), SavedAt = DateTime.UtcNow,
+            }));
         }
 
         var connectionString = await a.QueryAsync(db => Task.FromResult(db.Database.GetConnectionString()));
@@ -264,10 +285,12 @@ public sealed class TenantIsolationEndpointsTests(PostgresFixture fixture)
             case Resource.Bay:
                 return s.Bay.Id;
             case Resource.Reservation:
+                // Today and already started: a worker may still cancel it or mark a no-show.
+                var startsAt = await WashScenario.BelgradeTodayUtcAsync(0, 0);
                 var reservation = await s.Data.CreateReservationAsync(
                     s.Tenant.Id, s.Bay.Id, s.Service.Id,
-                    new DateTime(2020, 1, 15, 9, 0, 0, DateTimeKind.Utc),
-                    new DateTime(2020, 1, 15, 9, 30, 0, DateTimeKind.Utc),
+                    startsAt,
+                    startsAt.AddMinutes(30),
                     ReservationStatus.Pending);
                 return reservation.Id;
             default:

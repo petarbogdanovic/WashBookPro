@@ -91,6 +91,31 @@ public sealed class WashScenario : IDisposable
             new DateTime(2030, 1, 15, 9, 30, 0, DateTimeKind.Utc),
             status);
 
+    // A wash can only be started from a reservation of the current Belgrade day.
+    public async Task<Reservation> ReserveTodayAsync(ReservationStatus status = ReservationStatus.Confirmed)
+    {
+        var startsAt = await BelgradeTodayUtcAsync(10, 0);
+        return await Data.CreateReservationAsync(
+            Tenant.Id, Bay.Id, Service.Id, startsAt, startsAt.AddMinutes(30), status);
+    }
+
+    // Today's Belgrade date at that wall-clock time, as a UTC instant. In the last minute
+    // of a day it first waits for the next one: the server reads the clock again in the
+    // requests that follow, and "today" has to still be the same day there.
+    public static async Task<DateTime> BelgradeTodayUtcAsync(int hour, int minute)
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Belgrade");
+        DateTime BelgradeNow() => TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone);
+
+        var untilMidnight = TimeSpan.FromDays(1) - BelgradeNow().TimeOfDay;
+        if (untilMidnight < TimeSpan.FromMinutes(1))
+            await Task.Delay(untilMidnight + TimeSpan.FromSeconds(1), Ct);
+
+        var today = DateOnly.FromDateTime(BelgradeNow());
+        return TimeZoneInfo.ConvertTimeToUtc(
+            today.ToDateTime(new TimeOnly(hour, minute), DateTimeKind.Unspecified), zone);
+    }
+
     public Dictionary<string, object?> StartBody(
         Guid? id = null, Guid? reservationId = null, string? plate = "NS123AB") => new()
     {
@@ -115,6 +140,9 @@ public sealed class WashScenario : IDisposable
     public Task<HttpResponseMessage> CompleteAsync(
         Guid id, int? paymentMethod = 0, decimal? priceRsd = 1000, string? priceReason = null) =>
         Client.PostAsJsonAsync($"/washes/{id}/complete", new { paymentMethod, priceRsd, priceReason }, Ct);
+
+    public Task<HttpResponseMessage> AddExtraAsync(Guid washId, Guid serviceId, Guid? extraId = null) =>
+        Client.PostAsJsonAsync($"/washes/{washId}/extras", new { id = extraId ?? Guid.NewGuid(), serviceId }, Ct);
 
     public async Task<List<JsonElement>> ListAsync(string date)
     {

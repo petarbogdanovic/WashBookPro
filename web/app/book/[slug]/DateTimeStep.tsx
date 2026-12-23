@@ -3,6 +3,7 @@
 import { DayPicker } from "react-day-picker";
 import { Timeslot } from "@/lib/booking-api";
 import { formatDateSr, formatTimeSr } from "@/lib/date-format";
+import { isoWeekday, type OpeningHoursDay } from "@/lib/opening-hours";
 import { BookingAction, BookingState } from "./bookingReducer";
 
 interface Props {
@@ -11,6 +12,7 @@ interface Props {
     slots: Timeslot[];
     loading: boolean;
     error: boolean;
+    openingHours?: OpeningHoursDay[];
 }
 
 // Builds a YYYY-MM-DD string from local calendar components — not
@@ -62,7 +64,8 @@ const dayPickerClassNames = {
 // Gate D2: real step 2. Availability is fetched once by BookingFlow
 // (useAvailability) and passed in, mirroring the D1 useServices pattern —
 // both the desktop and mobile trees stay mounted at once.
-export function DateTimeStep({ state, dispatch, slots, loading, error }: Props) {
+export function DateTimeStep({ state, dispatch, slots, loading, error, openingHours }: Props) {
+    const closed = new Set(openingHours?.filter((d) => !d.opensAt).map((d) => d.day));
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const selectedDate = state.date ? parseLocalDateString(state.date) : undefined;
@@ -72,7 +75,7 @@ export function DateTimeStep({ state, dispatch, slots, loading, error }: Props) 
             <h2 className="text-xl font-bold text-[var(--wb-fg)]">Datum i vreme</h2>
 
             {state.slotTakenNotice && (
-                <p className="rounded-xl border border-[var(--wb-error)]/30 bg-[var(--wb-error)]/10 px-4 py-3 text-sm text-[var(--wb-error)]">
+                <p className="rounded-xl border border-[var(--wb-danger)]/30 bg-[var(--wb-danger)]/10 px-4 py-3 text-sm text-[var(--wb-danger)]">
                     {state.slotTakenNotice}
                 </p>
             )}
@@ -85,7 +88,7 @@ export function DateTimeStep({ state, dispatch, slots, loading, error }: Props) 
                     if (!date) return;
                     dispatch({ type: "SELECT_DATE", date: toLocalDateString(date) });
                 }}
-                disabled={{ before: today }}
+                disabled={[{ before: today }, (date: Date) => closed.has(isoWeekday(date))]}
                 classNames={dayPickerClassNames}
                 formatters={dayPickerFormatters}
             />
@@ -96,7 +99,7 @@ export function DateTimeStep({ state, dispatch, slots, loading, error }: Props) 
 
                     {loading && <p className="text-sm text-[var(--wb-muted)]">Učitavanje termina…</p>}
                     {error && (
-                        <p className="text-sm text-[var(--wb-error)]">Greška pri učitavanju termina. Pokušajte ponovo.</p>
+                        <p className="text-sm text-[var(--wb-danger)]">Greška pri učitavanju termina. Pokušajte ponovo.</p>
                     )}
                     {!loading && !error && slots.length === 0 && (
                         <p className="text-sm text-[var(--wb-muted)]">Nema slobodnih termina za izabrani datum.</p>

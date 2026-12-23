@@ -1,9 +1,9 @@
 # PROJECT_STATE.md — WashBookPro
 
-**Poslednje ažuriranje:** 2026-12-22
+**Poslednje ažuriranje:** 2026-12-23
 **Aktivan developer:** Solo (Petar Bogdanović)
-**Trenutna faza:** Faza A, Sprint A2 (23. – 27. dec 2026). Završeni su A1 (kod),
-`pilot-tenant-isolation` i `t2-staff-email` (88/88 testova, provereno 2026-12-22).
+**Trenutna faza:** Faza A. A2 je spojen, A3 je u PR-u i čeka tri Petrove odluke (vidi A3, Gate 8),
+a sledi A4. Testovi 2026-12-23: backend 756/756, Playwright 253/253.
 Sprintovi A2, A3 i A4 su odobreni da idu jedan za drugim (Petar, 2026-12-22).
 Cilj je Kapija A → B do 10. januara 2027.
 
@@ -310,7 +310,7 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
 | 8 | Terminal, prikaz dana: teme, strelice, kalendar, „Danas“, najmanje 56 px. | `frontend-dev` | `playwright test terminal-day` na 1280×800 i 800×1280, pa `design-reviewer` | ✅ |
 | 9 | Terminal, početak pranja: pločice, krugovi radnika, PIN, odjava posle 2 min. | `frontend-dev` | `playwright test wash-start`: dva radnika zaredom, svako pranje na pravo ime | ✅ |
 | 10 | Terminal, kraj: naplata, ispravka cene, „nije došao“, rad bez interneta (storno nije na terminalu, vidi odluke). | `frontend-dev` | `playwright test wash-finish`, sa prekidom mreže i bez duplikata | ✅ |
-| 11 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | u toku: odluke o B1–B3 su donete (2026-12-23), otvoren PR, čeka se CI |
+| 11 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | ✅ PR #2 spojen 2026-12-23, CI zelen |
 
 **Petrove odluke tokom sprinta (2026-12-22):**
 
@@ -319,8 +319,8 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
 - Cenu i način plaćanja radnik ispravlja samo za pranje završeno istog dana; starije samo vlasnik.
 - Ekran na kome vlasnik stornira pranje ide u A3, uz pregled dana.
 - 2026-12-23: nalazi B1 i B2 se rešavaju u A3, a B3 u A4 uz izmenu ADR-032.
-- 2026-12-23: kad pranje kreće iz rezervacije, radnik uslugu samo vidi i ne bira je. Način
-  dodavanja usluge posle rezervacije treba tek dogovoriti. Radi se na početku A3.
+- 2026-12-23: kad pranje kreće iz rezervacije, radnik uslugu samo vidi i ne bira je. Dodatnu
+  uslugu iz cenovnika dodaje uz PIN, a cena se sabira (A3 Gate 1 i 2, izmena ADR-032).
 
 **Status po gate-ovima:**
 
@@ -428,7 +428,7 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
   - Ograničenja: stranica ne može da se otvori dok web server nije dostupan (nema service worker-a).
     Podaci se čuvaju od unosa PIN-a, ne tokom kucanja. Dve ispravke istog pranja u razmaku do 30 s:
     važi poslednja, a obe su u audit logu.
-- **Gate 11, u toku (2026-12-22):** bezbednosni pregled celog sprinta: nema kritičnih nalaza ni
+- **Gate 11 ✅ (2026-12-23):** bezbednosni pregled celog sprinta: nema kritičnih nalaza ni
   curenja između tenanta. Ispravljeno:
   - zaključavanje radnika zbog pogrešnog PIN-a upisuje `worker.locked` u audit log;
   - svako pranje vraća `lastCorrection`, a kartica prikazuje „Ispravka: ime, vreme“;
@@ -443,6 +443,128 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
     `lastCorrection` (provera je stroža).
   - `reviewer` i `design-reviewer`: `ODOBRENO`. `security-reviewer`: poslate ispravke zatvorene,
     otvoreni su B1–B5 i S1 u „Otvoreni nalazi“.
+
+---
+
+## Sprint A3 — plan po gate-ovima
+
+Sprintovi A2–A4 su odobreni jedan za drugim (2026-12-22). Grana je `sprint/A3`, iz `sprint/A2`.
+Polazno stanje: 487 backend testova, 126 Playwright testova. Svaki gate prolazi kroz hook i
+`reviewer`, a gate-ovi sa ekranima i kroz `design-reviewer`.
+
+**Petrove odluke (2026-12-23):** logo perionice se čuva u PostgreSQL bazi, do 200 KB po perionici.
+MinIO se uvodi kad bude više slika. Dashboard dobija izbor teme kao terminal (Gate 5b, van
+prvobitnog plana, na Petrov zahtev).
+
+| Gate | Zadatak | Agent | Gate komanda | Stanje |
+|---|---|---|---|---|
+| 1 | Usluga iz rezervacije se ne menja; dodavanje usluga na pranje, API. | backend-dev | `dotnet test --filter "FullyQualifiedName~WashExtra"` i pravi HTTP zahtevi | ✅ |
+| 2 | Isto na terminalu: usluga samo za čitanje, „+ Dodaj uslugu“, upozorenje na sledeću rezervaciju. | frontend-dev | `playwright test wash-extra wash-start wash-finish` | ✅ |
+| 3 | Radno vreme po danima i neradni dan; pranje u toku zauzima boks za online termine; B5, S4. | backend-dev | `dotnet test --filter "FullyQualifiedName~Availability\|FullyQualifiedName~OpeningHours"` | ✅ |
+| 4 | Dnevni presek iz `Wash`, stanje kase i POS zbir, pregled audit loga, API. | backend-dev | `dotnet test --filter "FullyQualifiedName~DailyReport\|FullyQualifiedName~CashCount"` | ✅ |
+| 5 | Dashboard: pregled dana, kasa i razlike, audit log, storno (vlasnik), nalaz B. | frontend-dev | `playwright test owner-day` | ✅ |
+| 5a | Zakazivanje na terminalu nudi samo slobodne termine (Petar, 2026-12-23: nudilo je i zauzete); dugme „Zakaži termin“; poruke na srpskom. | frontend-dev | `playwright test phone-booking terminal-day` | ✅ |
+| 5b | Svetla i tamna tema u dashboardu (sunce i mesec, kao na terminalu); boje svih ekrana dashboarda prelaze na `--wb-*` tokene. | frontend-dev | `playwright test dashboard-theme owner-day workers` | ✅ |
+| 6 | Podešavanja perionice, API: naziv, logo, boja, adresa, telefon, mapa. | backend-dev | `dotnet test --filter "FullyQualifiedName~TenantSettings"` | ✅ osim javne boje i logoa |
+| 7 | Podešavanja i QR kod u dashboardu; javna stranica i terminal sa podacima perionice; „undefined“ i „Car/Van“. | frontend-dev | `playwright test settings booking` | ✅ |
+| 8 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | delimično, čeka Petra |
+
+**Status po gate-ovima (A3):**
+
+- **Gate 1 ✅ (2026-12-23):** pranje iz rezervacije uvek ima rezervisanu uslugu (inače 409).
+  `POST /washes/{id}/extras` i `extras` uz naplatu dodaju usluge iz cenovnika uz PIN; cena je zbir.
+  Ista usluga ide na pranje samo jednom, jer se dodata ne briše. Migracija `AddWashExtras` samo
+  dodaje tabelu.
+  - Hook: `PASS`, 512/512 (487 + 25). Pravi HTTP zahtevi: 15/15, audit redovi ispravni.
+  - Izmenjeni postojeći testovi, nijedna provera nije oslabljena: `extras` u tačnom spisku polja;
+    priprema koristi rezervisanu uslugu; testovi izolacije i uloga pokrivaju novu tabelu i endpoint.
+  - Reviewer: `ODOBRENO`. Pravilo „samo jednom“ dodato je posle primedbe `design-reviewer`-a.
+- **Gate 2 ✅ (2026-12-23):** na terminalu se usluga iz rezervacije samo vidi. „+ Dodaj uslugu“ postoji na
+  kartici u toku (7 dodira) i u naplati (jedan PIN za sve). Upozorenje kad pranje prelazi u sledeću
+  rezervaciju na boksu. Kad radnik pošalje naplatu, iznos se menja samo njegovim dodirom.
+  - Hook: `PASS` (`tsc`). Playwright, svi testovi sa novim backendom: 156/156.
+  - Izmenjen postojeći test: `wash-start.spec.ts` (usluga samo za čitanje, novo dugme na kartici).
+  - Reviewer: dva važna nalaza (iznos sačuvane naplate se menjao sam) i pet sitnih, ispravljeno u tri
+    kruga, zatim `ODOBRENO`. `design-reviewer`: jedna sitna primedba, ispravljena.
+  - Napomena: polje za razlog se otvara na tačan tekst „Unesite razlog niže cene.“ iz API-ja.
+- **Gate 3 ✅ (2026-12-23):** radno vreme po danima (`GET/PUT /tenant/opening-hours`, samo vlasnik); bez
+  unetog važi staro radno vreme. Neradan dan nema termina, a pranje u toku zauzima boks. Online
+  rezervacija van radnog vremena ili preko pranja u toku dobija 409; zakazivanje telefonom nema ta
+  ograničenja. Rešeni B5 (radnik ne menja rezervacije iz prošlih dana, pranje kreće samo iz
+  današnje) i S4 (cena 0 do 1.000.000, trajanje 5 do 720 minuta).
+  - Hook: `PASS`, 592/592 (512 + 80). Pravi HTTP zahtevi: 12/12. Migracija samo dodaje tabelu.
+  - Izmenjena je samo priprema postojećih testova (rezervacija za danas), nijedna provera.
+  - Reviewer: jedan sitan nalaz (testovi oko ponoći), ispravljen, zatim `ODOBRENO`.
+  - Ograničenja: kraj radnog vremena najkasnije 23:55. Početak pranja koji čeka slanje preko ponoći
+    dobija 409, pa se unosi kao pranje bez rezervacije.
+- **Gate 5 ✅ (2026-12-23):** „Pregled dana“ je početna strana vlasnika: zbir, ishod kase i kartica, unos
+  kase, „Obratite pažnju“, po radnicima i uslugama, pranja sa ispravkom i stornom. „Istorija promena“
+  prikazuje audit log rečenicama. Rešeni nalazi B i C, status „Nije došao“ ima naziv i boju.
+  - Hook: `PASS` (`tsc`). Playwright `owner-day` 26/26 i `workers`, sve sa lažnim API-jem. Dok Gate 4 nije
+    gotov, stranica sa pravim API-jem prikazuje grešku.
+  - Izmenjen postojeći test: početna strana vlasnika u `e2e/roles.ts`.
+  - Reviewer: tri važna nalaza (zastareli zbirovi, zaglavljeno učitavanje, gubitak unosa pri kasnom
+    odgovoru); `design-reviewer`: četiri važne primedbe. Ispravljeno, zatim oba `ODOBRENO`.
+  - Prihvaćeno: prelazak na drugi dan strelicama odbacuje nesačuvan unos kase bez pitanja.
+- **Gate 8, delimično (2026-12-23):** `security-reviewer` je u tri kruga pregledao ceo sprint. Curenja
+  između perionica nema, a zbirovi su ispravni. Ispravljeno: „Rezervacija bez pranja“ u pregledu dana,
+  linkovi u imenu i tablici online rezervacije (400 sa porukom), logo bez čitanja slike kod 304.
+  - Hook: `PASS`, 756/756 (721 + 35). Playwright: 253/253. Pravi HTTP zahtevi: 5/5. Reviewer:
+    `ODOBRENO` posle dva važna nalaza (tablica i goli domen) i jednog sitnog.
+  - **Čeka Petra**, jer se menja postojeći test. Izmene su pripremljene, van git-a
+    (`backend/tests/WashBookPro.Api.Tests/bin/pending-8a…` i `…8b…`):
+    1. **[važno]** „Otkazano na dan termina“ u pregledu dana. Bez toga radnik može da otkaže termin
+       pred početak i opere bez unosa, a trag ostaje samo u istoriji promena. Test
+       `Plate_and_reservation_kinds_are_flagged_with_the_customer` dobija jednu stavku više.
+    2. [sitno] Online rezervacija u prošlosti i manje od 20 minuta unapred se odbija. Do tada stranac
+       može da napravi lažna upozorenja „Rezervacija bez pranja“. Menja se priprema četiri testa, a
+       `A_late_wash_blocks_only_up_to_now` postaje slabiji.
+    3. Javna boja i logo (vidi Gate 6), test `OpeningHoursTests`.
+  - Za A4, pre pilota: **B6 [važno]**, zatrpavanje javnim rezervacijama (vidi „Otvoreni nalazi“).
+- **Gate 6, delimično (2026-12-23):** podešavanja perionice (`GET/PUT /tenant/settings`), logo u bazi do
+  200 KB (`PUT/DELETE /tenant/logo`, javni `GET /tenants/by-slug/{slug}/logo`), samo za vlasnika;
+  izmene ulaze u istoriju promena, bez broja telefona.
+  - Hook: `PASS`, 721/721 (648 + 73). Pravi HTTP zahtevi: 19/19. Migracija dodaje kolonu `BrandColor`
+    i tabelu `TenantLogos`. Reviewer: `ODOBRENO`.
+  - **Čeka Petra:** boja i logo još nisu u javnim podacima (`by-slug`), pa ih kupci i terminal ne vide.
+    `OpeningHoursTests` tačno nabraja javna polja, a izmena očekivanja u postojećem testu traži
+    odobrenje (hook je zbog toga jednom dao `FAIL-3X`). Izmena je spremna, van repozitorijuma.
+- **Gate 7 ✅ (2026-12-23):** stranica „Podešavanja“ (podaci, logo, boja, radno vreme), QR kod za štampu
+  i link; javna stranica sa zaglavljem perionice, radnim vremenom, mapom i obaveštenjem o podacima;
+  naziv i logo na terminalu. Rešeni „undefined“ (kategorija nije pratila uslugu) i „Car/Van“.
+  Podaci o rezervaciji više nisu u adresi stranice potvrde.
+  - Hook: `PASS` (`tsc`). Playwright `settings booking dashboard-theme session`: 64/64, uz jednu pravu
+    rezervaciju. Podešavanja i logo su provereni sa lažnim odgovorima, a sa pravim API-jem posle Gate 6.
+  - Reviewer: u tri kruga dva važna i pet sitnih nalaza; `design-reviewer`: tri sitne primedbe.
+    Ispravljeno, zatim oba `ODOBRENO`.
+  - Prihvaćeno: dugme ili gest „nazad“ u browseru odbacuje nesačuvana podešavanja bez pitanja, jer
+    Next 16 nema način da se to uhvati. Linkovi, osvežavanje, zatvaranje i odjava pitaju.
+  - Tekst obaveštenja o podacima (`privatnost/privacyText.ts`) čeka pravnu proveru.
+- **Gate 4 ✅ (2026-12-23):** dnevni presek (`GET /reports/daily`), kasa (`PUT /reports/daily/{date}/cash`)
+  i istorija promena (`GET /audit`), samo za vlasnika. Izveštaj se čita iz jednog trenutka baze.
+  Statistika prihod i broj završenih uzima iz `Wash`. Slanje mejla ima rok od 8 sekundi.
+  - Hook: `PASS`, 648/648 (592 + 56). Migracija samo dodaje tabelu `CashCounts`.
+  - Pravi HTTP zahtevi: zbirovi pre i posle naplate, ispravke i storna se slažu, radnik dobija 403.
+    `owner-day` 28/28, uz test koji ekran poredi sa pravim API-jem.
+  - Izmenjena je samo priprema postojećih testova izolacije (prava pranja umesto rezervacija), uz
+    dodatnu proveru `revenueRsd == 0`.
+  - Reviewer: jedan važan nalaz (test izolacije više ne bi uhvatio curenje) i jedan sitan;
+    ispravljeno, zatim `ODOBRENO`.
+- **Gate 5b ✅ (2026-12-23):** svetla i tamna tema u dashboardu (sunce i mesec u zaglavlju), odvojeno
+  od terminala; podrazumevana je svetla. Svi ekrani dashboarda koriste `--wb-*` tokene, a rezervacije i
+  usluge su na telefonu složene u redove. Uz to: srpski nazivi u formi za uslugu i jasna greška sa
+  „Pokušaj ponovo“ na Boksovima, Statistikama i Uslugama.
+  - Hook: `PASS` (`tsc`). Playwright: `dashboard-theme` 16/16, `owner-day` 28/28, `workers` 18/18.
+  - Reviewer: jedan važan nalaz („Kombi“ bi se u novoj perionici snimio umesto `Van`) i jedan sitan;
+    `design-reviewer`: dve važne i četiri sitne primedbe. Ispravljeno, zatim oba `ODOBRENO`.
+- **Gate 5a ✅ (2026-12-23):** „Zakaži termin“ na terminalu nudi samo slobodne termine sa servera, a boks
+  dolazi uz termin. „Drugo vreme“ (sat i minut, 24 h) je za dogovor van spiska. Posle prekida veze
+  forma prvo proveri da li je rezervacija već upisana, pa ne nastaje dupla.
+  - Hook: `PASS` (`tsc`). Playwright `phone-booking terminal-day wash-start`: 69/69, uz jedan test na
+    pravom API-ju (svako pokretanje ostavlja jednu otkazanu rezervaciju u dev bazi).
+  - Izmenjeni postojeći testovi: nazivi i koraci nove forme u `wash-start` i `terminal-day`.
+  - Reviewer: jedan važan nalaz (dupla rezervacija posle prekida) i pet sitnih; `design-reviewer`: dve
+    važne primedbe. Ispravljeno, zatim oba `ODOBRENO`.
 
 ## Predlozi zadataka za naredne sprintove
 
@@ -507,16 +629,20 @@ Referentni obrazac: booking flow (`web/app/book/[slug]/CategoryStep.tsx:61-63`, 
   razlikuje od rezervacije. Odobreno 2026-12-23.
 - **B3 [važno], pogađanje PIN-a danima** (A2 Gate 11): zaključavanje je uvek 5 minuta. Predlog za A4:
   5 min, 15 min, 1 h; traži novu kolonu i izmenu ADR-032. Odobreno 2026-12-23.
+- **B6 [važno], zatrpavanje javnim rezervacijama** (A3 Gate 8): jedino ograničenje je 6 zahteva na 15
+  minuta po IP adresi, bez dnevnog limita i najdaljeg datuma, a kod IPv6 svaka adresa ima svoj limit.
+  Predlog za A4: dnevni limit, IPv6 grupisan po /64. Pažnja: kupci na mobilnoj mreži dele istu adresu.
+  Najdalji datum online rezervacije (npr. 60 dana) je Petrova odluka.
 - **B4, lista čekanja** (A2 Gate 11): `web/app/api/waitlist/route.ts` email samo ispisuje u log i
   nigde ga ne čuva. Pre produkcije: čuvati adrese ili ukloniti formu.
-- **B5, dan rezervacije se ne proverava u API-ju** (A2 Gate 11): direktnim pozivom radnik može da
+- **B5, dan rezervacije se ne proverava u API-ju, rešeno u A3 Gate 3** (A2 Gate 11): direktnim pozivom radnik može da
   otkaže prošlu rezervaciju ili veže današnje pranje za sutrašnju. Predlog za A3.
 - **Za A3, pregled dana:** prikazati sva otkazivanja posle početka termina, sve „Nije došao“ (sa
   telefonom), nezavršena pranja i sve ispravke, jer kartica prikazuje samo poslednju.
 - **Za uputstvo:** vlasnik se ne prijavljuje na zajedničkom tabletu.
 - **S3, dupli kupac** (A2 Gate 2): dve istovremene prve rezervacije sa istim telefonom na
   različitim boksovima mogu da naprave dva kupca. Posle pilota.
-- **S4, cena usluge bez provere** (A2 Gate 4, 2026-12-22): `ServicesController` prima bilo koju
+- **S4, cena usluge bez provere, rešeno u A3 Gate 3** (A2 Gate 4, 2026-12-22): `ServicesController` prima bilo koju
   cenu. Usluga skuplja od 1.000.000 RSD ne može da se naplati, a od 100.000.000 početak pranja
   vraća 500. Predlog: rešiti u A3, uz podešavanja perionice.
 - **S5, tablica iz online rezervacije se ne proverava** (A2 Gate 4): može da bude ćirilična, a

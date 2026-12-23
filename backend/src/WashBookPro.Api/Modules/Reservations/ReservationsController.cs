@@ -1,10 +1,12 @@
 using System.Data;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc;
 using WashBookPro.Api.Common.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
 using WashBookPro.Api.Common.Extensions;
+using WashBookPro.Api.Modules.Tenants;
 using WashBookPro.Api.Modules.Tenants.Entities;
 using WashBookPro.Api.Common.Email;
 using WashBookPro.Api.Modules.Reservations.Entities;
@@ -26,6 +28,16 @@ public partial class ReservationsController : ControllerBase
     // candidate slot starts in GetAvailability's loop.
     private const int SlotBufferMinutes = 15;
 
+    // The name and the plate of a public booking go into an email sent to an address the
+    // visitor typed, so neither may carry a link or an address. See LooksLikeLink.
+    private static readonly string[] LinkParts = ["/", ":", "@", "www."];
+
+    private const string LinkInNameError =
+        "Ime ne sme da sadrži „/“, „:“, „@“, „www.“ ni tačku iza koje odmah slede slova (kao u „sajt.com“). Posle tačke ostavite razmak.";
+
+    private const string LinkInPlateError =
+        "Tablica ne sme da sadrži „/“, „:“, „@“, „www.“ ni tačku iza koje odmah slede slova. Unesite samo registarsku oznaku.";
+
     // Far above any valid booking body.
     private const int BookingBodyLimit = 16 * 1024;
 
@@ -36,6 +48,7 @@ public partial class ReservationsController : ControllerBase
     private const string NoShowError = "Rezervacija je označena kao „nije došao“.";
     private const string NotStartedError = "Termin još nije počeo.";
     private const string UnsupportedStatusError = "Ovaj status ne može da se postavi.";
+    private const string PastDayError = "Rezervaciju iz prošlih dana može da otkaže ili označi samo vlasnik.";
 
     private readonly AppDbContext _db;
     private readonly ITenantContext _tenantContext;
@@ -81,28 +94,20 @@ public partial class ReservationsController : ControllerBase
             .OrderBy(b => b.Name)
             .ToListAsync();
 
-        var opening = tenant.OpeningTime ?? new TimeOnly(8, 0);
-        var closing = tenant.ClosingTime ?? new TimeOnly(18, 0);
-        if (tenant.OpeningTime is null || tenant.ClosingTime is null)
-            _logger.LogWarning("Tenant {TenantId} has no OpeningTime/ClosingTime — falling back to 08:00/18:00", tenant.Id);
-
-        // Opening/closing are Belgrade wall-clock hours. Build them as Unspecified,
-        // then convert through the zone's DST rules to get a true UTC instant —
-        // dayStart/dayEnd/slotStart must live in the same real-timeline space as
-        // Reservation.StartsAt (a genuine UTC instant, see WalkInDialog.tsx's
-        // .toISOString()), otherwise the free-window check below compares two
-        // clocks running up to 2 hours apart.
-        var dayStartLocal = date.ToDateTime(opening, DateTimeKind.Unspecified);
-        var dayEndLocal   = date.ToDateTime(closing, DateTimeKind.Unspecified);
-        var dayStart = TimeZoneInfo.ConvertTimeToUtc(dayStartLocal, BelgradeTimeZone);
-        var dayEnd   = TimeZoneInfo.ConvertTimeToUtc(dayEndLocal, BelgradeTimeZone);
+        // Opening/closing are Belgrade wall-clock hours of that weekday, converted to
+        // true UTC instants — dayStart/dayEnd/slotStart must live in the same
+        // real-timeline space as Reservation.StartsAt (a genuine UTC instant, see
+        // WalkInDialog.tsx's .toISOString()), otherwise the free-window check below
+        // compares two clocks running up to 2 hours apart.
+        if (await OpenIntervalAsync(tenant, date) is not var (dayStart, dayEnd))
+            return Ok(Array.Empty<object>());
 
         // Customer must book at least 30 minutes ahead. "Today" is a local-calendar
         // question (does the requested date match Belgrade's current date), so
         // todayBelgrade stays in local space. The cutoff instant itself now lives in
         // true UTC — same space as dayStart/slotStart above — so no zone conversion
         // is needed for the comparison itself.
-        var nowUtc = DateTime.UtcNow;
+        var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
         var nowBelgrade = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, BelgradeTimeZone);
         var todayBelgrade = DateOnly.FromDateTime(nowBelgrade);
         DateTime? earliestBookable = date == todayBelgrade ? nowUtc.AddMinutes(30) : null;
@@ -121,6 +126,11 @@ public partial class ReservationsController : ControllerBase
                         r.Status != ReservationStatus.NoShow)
             .ToListAsync();
 
+        var occupied = existingReservations
+            .Select(r => (r.BayId, Start: r.StartsAt, End: r.EndsAt))
+            .Concat(await RunningWashIntervalsAsync(tenant.Id, nowUtc))
+            .ToList();
+
         // Per-bay free windows, not one global 08:00-anchored grid: each bay's
         // occupied intervals are inflated ±SlotBufferMinutes, clamped to the day,
         // merged, and complemented — so a bay that frees up mid-morning is offered
@@ -129,7 +139,7 @@ public partial class ReservationsController : ControllerBase
         var candidatesByStart = new SortedDictionary<DateTime, (Guid BayId, string BayName, DateTime EndsAt)>();
         foreach (var bay in bays)
         {
-            var freeWindows = BuildFreeWindowsForBay(bay.Id, existingReservations, dayStart, dayEnd);
+            var freeWindows = BuildFreeWindowsForBay(bay.Id, occupied, dayStart, dayEnd);
             freeWindows = ApplyCutoff(freeWindows, earliestBookable);
 
             foreach (var window in freeWindows)
@@ -164,22 +174,22 @@ public partial class ReservationsController : ControllerBase
     // whole day as one window; a bay booked solid all day returns no windows.
     private static List<(DateTime Start, DateTime End)> BuildFreeWindowsForBay(
         Guid bayId,
-        List<Reservation> reservationsForDay,
+        List<(Guid BayId, DateTime Start, DateTime End)> occupied,
         DateTime dayStart,
         DateTime dayEnd)
     {
         var blocked = new List<(DateTime Start, DateTime End)>();
-        foreach (var r in reservationsForDay)
+        foreach (var taken in occupied)
         {
-            if (r.BayId != bayId) continue;
+            if (taken.BayId != bayId) continue;
 
-            var inflatedStart = r.StartsAt.AddMinutes(-SlotBufferMinutes);
-            var inflatedEnd = r.EndsAt.AddMinutes(SlotBufferMinutes);
+            var inflatedStart = taken.Start.AddMinutes(-SlotBufferMinutes);
+            var inflatedEnd = taken.End.AddMinutes(SlotBufferMinutes);
             var clampedStart = inflatedStart < dayStart ? dayStart : inflatedStart;
             var clampedEnd = inflatedEnd > dayEnd ? dayEnd : inflatedEnd;
 
             // Drops entirely if clamping collapses it to zero/negative width — e.g.
-            // a reservation whose inflated interval never actually touches the day.
+            // an interval whose inflated form never actually touches the day.
             if (clampedStart < clampedEnd)
                 blocked.Add((clampedStart, clampedEnd));
         }
@@ -214,6 +224,66 @@ public partial class ReservationsController : ControllerBase
 
         return windows;
     }
+
+    // When the tenant is open on that date, null when closed. Public callers only:
+    // the tenant was resolved by slug.
+    private async Task<(DateTime Start, DateTime End)?> OpenIntervalAsync(Tenant tenant, DateOnly date)
+    {
+        var day = OpeningHours.DayOf(date);
+        var row = await _db.TenantOpeningHours
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(h => h.TenantId == tenant.Id && h.Day == day);
+        if (row is null && (tenant.OpeningTime is null || tenant.ClosingTime is null))
+            _logger.LogWarning("Tenant {TenantId} has no OpeningTime/ClosingTime — falling back to 08:00/18:00", tenant.Id);
+
+        var (opensAt, closesAt) = OpeningHours.Of(tenant, row);
+        return OpeningHours.ToUtc(date, opensAt, closesAt);
+    }
+
+    // Where washes in progress keep their bays (ADR-032): from the start for as long
+    // as the base service and the extras take. A wash past that time (running late or
+    // forgotten) blocks only up to now. Public callers only, filtered by the tenant.
+    private async Task<List<(Guid BayId, DateTime Start, DateTime End)>> RunningWashIntervalsAsync(
+        Guid tenantId, DateTime nowUtc)
+    {
+        var washes = await _db.Washes
+            .IgnoreQueryFilters()
+            .Where(w => w.TenantId == tenantId && w.CompletedAt == null && w.VoidedAt == null)
+            .Select(w => new
+            {
+                w.BayId,
+                w.StartedAt,
+                Minutes = w.Service.DurationMinutes + w.Extras.Sum(e => e.Service.DurationMinutes),
+            })
+            .ToListAsync();
+
+        return washes
+            .Select(w =>
+            {
+                var plannedEnd = w.StartedAt.AddMinutes(w.Minutes);
+                return (w.BayId, Start: w.StartedAt, End: plannedEnd > nowUtc ? plannedEnd : nowUtc);
+            })
+            .ToList();
+    }
+
+    // Online booking only: the whole service inside the opening hours of its Belgrade
+    // day, and no wash in progress on the bay. No buffer, as for reservations.
+    private async Task<bool> IsOpenForOnlineBookingAsync(Guid tenantId, Guid bayId, DateTime startsAt, DateTime endsAt)
+    {
+        var tenant = await _db.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == tenantId);
+        if (tenant is null) return false;
+
+        if (await OpenIntervalAsync(tenant, BelgradeDate(startsAt)) is not var (opens, closes)
+            || startsAt < opens || endsAt > closes)
+            return false;
+
+        var washes = await RunningWashIntervalsAsync(tenantId, _timeProvider.GetUtcNow().UtcDateTime);
+        return !washes.Any(w => w.BayId == bayId && w.Start < endsAt && w.End > startsAt);
+    }
+
+    private static DateOnly BelgradeDate(DateTime utc) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(
+            DateTime.SpecifyKind(utc, DateTimeKind.Utc), BelgradeTimeZone));
 
     // Clamps each window's START (not the generated candidates) to the 30-min
     // cutoff — this must happen before candidate generation, not as a filter on
@@ -298,6 +368,14 @@ public partial class ReservationsController : ControllerBase
         }
     }
 
+    private static bool LooksLikeLink(string value) =>
+        LinkParts.Any(part => value.Contains(part, StringComparison.OrdinalIgnoreCase))
+        || DomainEnding().IsMatch(value);
+
+    // A dot followed at once by two letters, as in "evil.com".
+    [GeneratedRegex(@"\.\p{L}{2,}")]
+    private static partial Regex DomainEnding();
+
     // POST /reservations — public, guest/customer booking
     [HttpPost]
     [AllowAnonymous]
@@ -312,9 +390,16 @@ public partial class ReservationsController : ControllerBase
         if (!TryNormalizeToUtc(request.StartsAt, out var startsAtUtc))
             return BadRequest("startsAt must include a timezone offset (e.g. \"2026-12-15T08:00:00Z\")");
 
+        // Also for a known phone number: the email greets the name sent here.
+        if (LooksLikeLink(request.CustomerName))
+            return BadRequest(new { error = LinkInNameError });
+
         var plateNumber = string.IsNullOrWhiteSpace(request.PlateNumber)
             ? null
             : request.PlateNumber.Trim().ToUpperInvariant();
+
+        if (plateNumber is not null && LooksLikeLink(plateNumber))
+            return BadRequest(new { error = LinkInPlateError });
 
         var result = await CreateReservationCoreAsync(
             tenantId: tenant.Id,
@@ -415,6 +500,11 @@ public partial class ReservationsController : ControllerBase
             return new CreateReservationResult(CreateReservationOutcome.BayNotFound);
 
         var endsAt = startsAt.AddMinutes(service.DurationMinutes);
+
+        // A worker may book a phone customer outside these limits.
+        if (createdBy == ReservationCreatedBy.Customer
+            && !await IsOpenForOnlineBookingAsync(tenantId, bayId, startsAt, endsAt))
+            return new CreateReservationResult(CreateReservationOutcome.SlotTaken);
 
         var conflict = await _db.Reservations
             .IgnoreQueryFilters()
@@ -601,7 +691,7 @@ public partial class ReservationsController : ControllerBase
 
     private IActionResult? RefuseCancel(Reservation reservation) => reservation.Status switch
     {
-        ReservationStatus.Pending or ReservationStatus.Confirmed => null,
+        ReservationStatus.Pending or ReservationStatus.Confirmed => RefusePastDay(reservation),
         ReservationStatus.Cancelled => NoContent(),
         ReservationStatus.InProgress => Conflict(new { error = InProgressError }),
         ReservationStatus.Completed => BadRequest("Cannot cancel a completed reservation"),
@@ -611,14 +701,22 @@ public partial class ReservationsController : ControllerBase
     private IActionResult? RefuseNoShow(Reservation reservation) => reservation.Status switch
     {
         ReservationStatus.Pending or ReservationStatus.Confirmed =>
-            reservation.StartsAt < _timeProvider.GetUtcNow().UtcDateTime
+            RefusePastDay(reservation)
+            ?? (reservation.StartsAt < _timeProvider.GetUtcNow().UtcDateTime
                 ? null
-                : Conflict(new { error = NotStartedError }),
+                : Conflict(new { error = NotStartedError })),
         ReservationStatus.NoShow => NoContent(),
         ReservationStatus.InProgress => Conflict(new { error = InProgressError }),
         ReservationStatus.Completed => Conflict(new { error = CompletedError }),
         _ => Conflict(new { error = CancelledError }),
     };
+
+    // From the day after the reservation's Belgrade day, only the owner changes it.
+    private IActionResult? RefusePastDay(Reservation reservation) =>
+        !User.IsInRole("Owner")
+        && BelgradeDate(reservation.StartsAt) < BelgradeDate(_timeProvider.GetUtcNow().UtcDateTime)
+            ? Conflict(new { error = PastDayError })
+            : null;
 
     // GET /reservations/stats?date=2026-05-01
     [HttpGet("/reservations/stats")]
@@ -636,35 +734,39 @@ public partial class ReservationsController : ControllerBase
         var nextMonthStart = TimeZoneInfo.ConvertTimeToUtc(monthFirstDay.AddMonths(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified), BelgradeTimeZone);
 
         var todayReservations = await _db.Reservations
-            .Include(r => r.Service)
             .Where(r => r.StartsAt >= dayStart && r.StartsAt < nextDayStart)
             .ToListAsync();
 
-        var monthReservations = await _db.Reservations
-            .Include(r => r.Service)
-            .Where(r => r.StartsAt >= monthStart && r.StartsAt < nextMonthStart)
-            .ToListAsync();
+        var monthTotal = await _db.Reservations
+            .CountAsync(r => r.StartsAt >= monthStart && r.StartsAt < nextMonthStart);
 
-        var todayCompleted = todayReservations.Where(r => r.Status == ReservationStatus.Completed);
-        var monthCompleted = monthReservations.Where(r => r.Status == ReservationStatus.Completed);
+        // Completed work and money come from the washes (ADR-032), by the day of completion.
+        var todayWashes = await CompletedWashTotalsAsync(dayStart, nextDayStart);
+        var monthWashes = await CompletedWashTotalsAsync(monthStart, nextMonthStart);
 
         return Ok(new
         {
             today = new
             {
                 total = todayReservations.Count,
-                completed = todayCompleted.Count(),
+                completed = todayWashes.Count,
                 cancelled = todayReservations.Count(r => r.Status == ReservationStatus.Cancelled),
                 pending = todayReservations.Count(r => r.Status == ReservationStatus.Pending),
-                revenueRsd = todayCompleted.Sum(r => r.Service.PriceRsd)
+                revenueRsd = todayWashes.RevenueRsd
             },
             month = new
             {
-                total = monthReservations.Count,
-                completed = monthCompleted.Count(),
-                revenueRsd = monthCompleted.Sum(r => r.Service.PriceRsd)
+                total = monthTotal,
+                completed = monthWashes.Count,
+                revenueRsd = monthWashes.RevenueRsd
             }
         });
+    }
+
+    private async Task<(int Count, decimal RevenueRsd)> CompletedWashTotalsAsync(DateTime from, DateTime to)
+    {
+        var washes = _db.Washes.Where(w => w.VoidedAt == null && w.CompletedAt >= from && w.CompletedAt < to);
+        return (await washes.CountAsync(), await washes.SumAsync(w => w.PriceRsd ?? 0));
     }
 
     private async Task<Tenant?> ResolveTenantAsync(string tenantSlug)

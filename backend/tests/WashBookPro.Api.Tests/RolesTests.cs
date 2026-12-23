@@ -286,12 +286,21 @@ public sealed class RolesTests(PostgresFixture fixture, CallerTokens tokens) : I
             new DateTime(2020, 1, 15, 9, 30, 0, DateTimeKind.Utc),
             ReservationStatus.Pending);
         var wash = await scenario.StartedAsync();
-        // Only a wash in progress can be completed, only a completed one corrected.
-        if (endpoint.Route != "/washes/{id}/complete")
+        // Only a wash in progress can be completed or extended, only a completed one corrected.
+        if (endpoint.Route is not ("/washes/{id}/complete" or "/washes/{id}/extras"))
             Assert.Equal(HttpStatusCode.OK, (await scenario.CompleteAsync(wash)).StatusCode);
 
+        // Only an existing logo can be deleted.
+        if (endpoint.Key == "DELETE /tenant/logo")
+            await scenario.Data.CreateLogoAsync(scenario.Tenant.Id);
+
+        // The wash already has the scenario's service, so an extra has to be another one.
+        var service = endpoint.Route == "/washes/{id}/extras"
+            ? await scenario.Data.CreateServiceAsync(scenario.Tenant.Id, 15)
+            : scenario.Service;
+
         return (scenario, new Targets(
-            scenario.Service.Id, scenario.Bay.Id, scenario.WorkerId, reservation.Id, wash));
+            service.Id, scenario.Bay.Id, scenario.WorkerId, reservation.Id, wash));
     }
 
     // "GET /reservations/{id}" for every application endpoint of the running host.
@@ -329,12 +338,13 @@ public sealed class RolesTests(PostgresFixture fixture, CallerTokens tokens) : I
             _ => Guid.NewGuid(),
         };
         using var request = new HttpRequestMessage(
-            new HttpMethod(endpoint.Method), endpoint.Route.Replace("{id}", id.ToString()) + endpoint.Query);
+            new HttpMethod(endpoint.Method), endpoint.PathFor(id) + endpoint.Query);
         if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (endpoint.Method is "POST" or "PUT" or "PATCH")
         {
             object body = targets is null ? new { } : endpoint.Body?.Invoke(targets) ?? new { };
-            request.Content = JsonContent.Create(body);
+            // The logo is sent as it is, everything else as JSON.
+            request.Content = body as HttpContent ?? JsonContent.Create(body);
         }
 
         try

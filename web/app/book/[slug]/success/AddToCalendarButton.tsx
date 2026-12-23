@@ -7,6 +7,7 @@ interface Props {
     endsAt: string;
     address?: string | null;
     plateNumber?: string | null;
+    disabled?: boolean;
 }
 
 // RFC5545 UTC form: "20260904T060000Z" — strip the ISO string's dashes/colons and
@@ -70,7 +71,8 @@ export default function AddToCalendarButton(props: Props) {
     return (
         <button
             onClick={handleClick}
-            className="block w-full py-2.5 px-4 rounded-lg text-sm font-semibold text-center border border-[var(--wb-border)] text-[var(--wb-fg)] hover:border-[var(--wb-fg)]/30 transition-colors"
+            disabled={props.disabled}
+            className="block w-full py-2.5 px-4 rounded-lg text-sm font-semibold text-center border border-[var(--wb-border)] text-[var(--wb-fg)] hover:border-[var(--wb-fg)]/30 transition-colors disabled:opacity-50"
         >
             Dodaj u kalendar
         </button>

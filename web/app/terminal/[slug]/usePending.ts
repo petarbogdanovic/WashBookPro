@@ -20,6 +20,8 @@ type Outcome = { remove: string } | { conflict: Omit<Conflict, "savedAt"> } | nu
 
 const amountOf = (item: PendingItem) => Number(item.price.replace(",", "."));
 
+const describeExtras = (item: PendingItem) => (item.extras ?? []).map((x) => ` · + ${x.name}`).join("");
+
 const describeStart = (item: PendingItem) =>
   `${normalizePlate(item.plate)} · ${item.serviceName} · ${item.bayName}`;
 
@@ -28,9 +30,12 @@ const describeCharge = (amount: number, method: PaymentMethod) => `${formatRsd(a
 // What the server already knows about an unsent item; null keeps it.
 function outcome(item: PendingItem, wash: Wash): Outcome {
   const entered =
-    item.kind === "start" || item.paymentMethod === null
-      ? describeStart(item)
-      : describeCharge(amountOf(item), item.paymentMethod);
+    item.kind === "extra"
+      ? `+ ${item.extras![0].name} ${formatRsd(item.extras![0].priceRsd)}`
+      : item.kind === "start" || item.paymentMethod === null
+        ? describeStart(item)
+        : describeCharge(amountOf(item), item.paymentMethod) + describeExtras(item);
+  const added = new Set(wash.extras?.map((x) => x.id));
 
   // Voided is never settled silently, also when the data match.
   if (wash.status === 2) {
@@ -49,8 +54,34 @@ function outcome(item: PendingItem, wash: Wash): Outcome {
       },
     };
   }
+  if (item.kind === "extra") {
+    const [{ id, serviceId }] = item.extras!;
+    if (added.has(id)) return { remove: "Usluga je već dodata." };
+    // The server refuses the same service twice, so this can never be sent.
+    if (serviceId === wash.service.id || wash.extras?.some((x) => x.service.id === serviceId)) {
+      return {
+        conflict: {
+          entered,
+          recorded: "Ova usluga je već na pranju.",
+          hint: "Vaš unos nije dodat drugi put. Proverite karticu pa zatvorite upozorenje.",
+        },
+      };
+    }
+  }
   if (wash.status !== 1 || wash.priceRsd === null || wash.paymentMethod === null) return null;
-  if (wash.paymentMethod === item.paymentMethod && wash.priceRsd === amountOf(item)) {
+  const recorded =
+    describeCharge(wash.priceRsd, wash.paymentMethod) + (wash.extras ?? []).map((x) => ` · + ${x.service.name}`).join("");
+  if (item.kind === "extra") {
+    return {
+      conflict: {
+        entered,
+        recorded,
+        hint: "Pranje je naplaćeno bez ove usluge. Ako je novac za nju uzet, koristite „Ispravi“ na kartici (istog dana) ili javite vlasniku.",
+      },
+    };
+  }
+  const complete = (item.extras ?? []).every((x) => added.has(x.id));
+  if (wash.paymentMethod === item.paymentMethod && wash.priceRsd === amountOf(item) && complete) {
     return { remove: item.kind === "finish" ? "Naplata je već zapisana." : "Ispravka je već zapisana." };
   }
   // A correction is meant to differ from what the server has.
@@ -58,7 +89,7 @@ function outcome(item: PendingItem, wash: Wash): Outcome {
   return {
     conflict: {
       entered,
-      recorded: describeCharge(wash.priceRsd, wash.paymentMethod),
+      recorded,
       hint: "Ako zapisano nije tačno, koristite „Ispravi“ na kartici (istog dana) ili javite vlasniku.",
     },
   };

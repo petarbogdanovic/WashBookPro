@@ -253,6 +253,48 @@ namespace WashBookPro.Api.Common.Persistence.Migrations
                     b.ToTable("CustomerAccounts");
                 });
 
+            modelBuilder.Entity("WashBookPro.Api.Modules.Reports.Entities.CashCount", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("CountedCashRsd")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal>("OpeningCashRsd")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<decimal?>("PosCardRsd")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<DateTime>("SavedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SavedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Date")
+                        .IsUnique();
+
+                    b.ToTable("CashCounts");
+                });
+
             modelBuilder.Entity("WashBookPro.Api.Modules.Tenants.Entities.Tenant", b =>
                 {
                     b.Property<Guid>("Id")
@@ -262,6 +304,10 @@ namespace WashBookPro.Api.Common.Persistence.Migrations
                     b.Property<string>("Address")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
+
+                    b.Property<string>("BrandColor")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
 
                     b.Property<TimeOnly?>("ClosingTime")
                         .HasColumnType("time without time zone");
@@ -295,6 +341,56 @@ namespace WashBookPro.Api.Common.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("Tenants");
+                });
+
+            modelBuilder.Entity("WashBookPro.Api.Modules.Tenants.Entities.TenantLogo", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("Version")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("TenantId");
+
+                    b.ToTable("TenantLogos");
+                });
+
+            modelBuilder.Entity("WashBookPro.Api.Modules.Tenants.Entities.TenantOpeningHours", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<TimeOnly?>("ClosesAt")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<int>("Day")
+                        .HasColumnType("integer");
+
+                    b.Property<TimeOnly?>("OpensAt")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Day")
+                        .IsUnique();
+
+                    b.ToTable("TenantOpeningHours");
                 });
 
             modelBuilder.Entity("WashBookPro.Api.Modules.Washes.Entities.AuditLog", b =>
@@ -432,6 +528,44 @@ namespace WashBookPro.Api.Common.Persistence.Migrations
                     b.ToTable("Washes");
                 });
 
+            modelBuilder.Entity("WashBookPro.Api.Modules.Washes.Entities.WashExtra", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AddedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("AddedByWorkerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("PriceRsd")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<Guid>("ServiceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("WashId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AddedByWorkerId");
+
+                    b.HasIndex("ServiceId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("WashId", "ServiceId")
+                        .IsUnique();
+
+                    b.ToTable("WashExtras");
+                });
+
             modelBuilder.Entity("WashBookPro.Api.Modules.Workers.Entities.Worker", b =>
                 {
                     b.Property<Guid>("Id")
@@ -496,6 +630,33 @@ namespace WashBookPro.Api.Common.Persistence.Migrations
                     b.Navigation("Service");
                 });
 
+            modelBuilder.Entity("WashBookPro.Api.Modules.Reports.Entities.CashCount", b =>
+                {
+                    b.HasOne("WashBookPro.Api.Modules.Tenants.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WashBookPro.Api.Modules.Tenants.Entities.TenantLogo", b =>
+                {
+                    b.HasOne("WashBookPro.Api.Modules.Tenants.Entities.Tenant", null)
+                        .WithOne()
+                        .HasForeignKey("WashBookPro.Api.Modules.Tenants.Entities.TenantLogo", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WashBookPro.Api.Modules.Tenants.Entities.TenantOpeningHours", b =>
+                {
+                    b.HasOne("WashBookPro.Api.Modules.Tenants.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("WashBookPro.Api.Modules.Washes.Entities.AuditLog", b =>
                 {
                     b.HasOne("WashBookPro.Api.Modules.Tenants.Entities.Tenant", null)
@@ -555,6 +716,37 @@ namespace WashBookPro.Api.Common.Persistence.Migrations
                     b.Navigation("StartedBy");
                 });
 
+            modelBuilder.Entity("WashBookPro.Api.Modules.Washes.Entities.WashExtra", b =>
+                {
+                    b.HasOne("WashBookPro.Api.Modules.Workers.Entities.Worker", "AddedBy")
+                        .WithMany()
+                        .HasForeignKey("AddedByWorkerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Service", "Service")
+                        .WithMany()
+                        .HasForeignKey("ServiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WashBookPro.Api.Modules.Tenants.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WashBookPro.Api.Modules.Washes.Entities.Wash", null)
+                        .WithMany("Extras")
+                        .HasForeignKey("WashId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AddedBy");
+
+                    b.Navigation("Service");
+                });
+
             modelBuilder.Entity("WashBookPro.Api.Modules.Workers.Entities.Worker", b =>
                 {
                     b.HasOne("WashBookPro.Api.Modules.Tenants.Entities.Tenant", null)
@@ -577,6 +769,11 @@ namespace WashBookPro.Api.Common.Persistence.Migrations
             modelBuilder.Entity("Service", b =>
                 {
                     b.Navigation("Reservations");
+                });
+
+            modelBuilder.Entity("WashBookPro.Api.Modules.Washes.Entities.Wash", b =>
+                {
+                    b.Navigation("Extras");
                 });
 #pragma warning restore 612, 618
         }

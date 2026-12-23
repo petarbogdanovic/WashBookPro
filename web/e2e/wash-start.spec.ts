@@ -89,6 +89,11 @@ async function mockApi(page: Page) {
   await page.route("**/services?tenantSlug=*", (route) => route.fulfill(json(services)));
   await page.route("**/bays/public?tenantSlug=*", (route) => route.fulfill(json([bay])));
   await page.route("**/terminal/workers", (route) => route.fulfill(json(api.workers)));
+  await page.route("**/availability?*", (route) =>
+    route.fulfill(
+      json([{ startsAt: "2026-12-23T08:00:00Z", endsAt: "2026-12-23T08:30:00Z", bayId: bay.id, bayName: bay.name }]),
+    ),
+  );
   await page.route("**/reservations/walk-in", (route) => {
     if (route.request().method() === "OPTIONS") return route.fallback();
     api.walkIns.push(route.request().postDataJSON());
@@ -344,7 +349,7 @@ test("a locked worker sees a countdown", async ({ page }) => {
   await expect(keypadKey(page, "1")).toBeEnabled();
 });
 
-test("a start from a reservation is filled in and can be changed", async ({ page }) => {
+test("a start from a reservation is filled in, and the service is only shown", async ({ page }) => {
   const api = await mockApi(page);
   api.reservations = [reservation("r1", 1, "Ana Anić", "NS456CD")];
   await open(page);
@@ -353,14 +358,14 @@ test("a start from a reservation is filled in and can be changed", async ({ page
   await expect(entry(page)).toContainText("Ana Anić");
   await expect(plateField(page)).toHaveValue("NS456CD");
   await expect(plateField(page)).not.toBeFocused();
-  await expect(tile(page, "Usluga", "Kompletno pranje")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("reserved-service")).toHaveText("Kompletno pranje1.500 RSD");
+  await expect(page.getByRole("group", { name: "Usluga" }).getByRole("button")).toHaveCount(0);
   await expect(tile(page, "Boks", "Boks 1")).toHaveAttribute("aria-pressed", "true");
-  await tile(page, "Usluga", "Poliranje").click();
   await circle(page, "Jovana").click();
   await enterPin(page, PIN);
 
   await expect(success(page)).toContainText("NS456CD");
-  expect(api.starts[0].body).toMatchObject({ reservationId: "r1", serviceId: "s6", bayId: "b1", plateNumber: "NS456CD" });
+  expect(api.starts[0].body).toMatchObject({ reservationId: "r1", serviceId: "s2", bayId: "b1", plateNumber: "NS456CD" });
 });
 
 test("a reservation without a plate asks for it", async ({ page }) => {
@@ -649,7 +654,7 @@ test("washes and reservations: each car shown once, in the right column", async 
   await expect(running.filter({ hasText: "BG444DD" })).toContainText("Početak 17:30, 21. decembar 2026.");
   await expect(running.filter({ hasText: "Stara Uradi" })).toHaveCount(1);
   // A wash in progress can only be finished; a reservation in progress has no action.
-  await expect(running.getByRole("button")).toHaveText(Array(2).fill("Gotovo i naplaćeno"));
+  await expect(running.getByRole("button")).toHaveText(Array(2).fill(["Gotovo i naplaćeno", "+ Dodaj uslugu"]).flat());
   await expect(running.filter({ hasText: "Stara Uradi" }).getByRole("button")).toHaveCount(0);
 
   const done = column(page, "Završeno").getByRole("article");
@@ -679,14 +684,15 @@ test("a phone reservation needs no email and takes the viewed day", async ({ pag
   const api = await mockApi(page);
   await open(page);
   await page.getByRole("button", { name: "Sledeći dan" }).click();
-  await page.getByRole("button", { name: "Zakaži" }).click();
-  const dialog = page.locator("div.fixed").filter({ hasText: "Nova rezervacija" });
+  await page.getByRole("button", { name: "Zakaži termin" }).click();
+  const dialog = page.locator("div.fixed").filter({ hasText: "Zakaži termin" });
   await dialog.locator('[name="customerName"]').fill("Petar Perić");
   await dialog.locator('[name="customerPhone"]').fill("+381601112223");
-  await expect(dialog.locator('[name="date"]')).toHaveValue("2026-12-23");
+  await expect(dialog.getByLabel("Datum")).toHaveText("sreda, 23. decembar 2026.");
+  await dialog.getByRole("button", { name: "09:00 Boks 1" }).click();
   await dialog.getByRole("button", { name: "Kreiraj rezervaciju" }).click();
 
-  await expect(page.getByRole("heading", { name: "Nova rezervacija" })).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Zakaži termin" })).toBeHidden();
   expect(api.walkIns).toHaveLength(1);
   expect(api.walkIns[0]).not.toHaveProperty("customerEmail");
   await expect(page.getByText(/walk-?in/i)).toHaveCount(0);
@@ -697,14 +703,15 @@ for (const size of SIZES) {
     await page.setViewportSize(size);
     await mockApi(page);
     await open(page);
-    await page.getByRole("button", { name: "Zakaži" }).click();
+    await page.getByRole("button", { name: "Zakaži termin" }).click();
     const submit = page.getByRole("button", { name: "Kreiraj rezervaciju" });
-    await expect(page.getByRole("heading", { name: "Nova rezervacija" })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("heading", { name: "Zakaži termin" })).toBeInViewport({ ratio: 1 });
     await expect(submit).toBeInViewport({ ratio: 1 });
     // And the message of a submit from the bottom of the form.
+    await expect(page.getByTestId("free-slots")).toBeVisible();
     await page.getByText("Napomena").scrollIntoViewIfNeeded();
     await submit.click();
-    await expect(page.getByText("Sva obavezna polja moraju biti popunjena.")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText("Izaberite vreme.")).toBeInViewport({ ratio: 1 });
     await expect(submit).toBeInViewport({ ratio: 1 });
   });
 }
@@ -730,7 +737,7 @@ const noHorizontalScroll = async (page: Page) =>
   ).toBeLessThanOrEqual(0);
 
 const settle = (page: Page) =>
-  page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  page.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)));
 
 for (const size of SIZES) {
   const label = `${size.width}x${size.height}`;

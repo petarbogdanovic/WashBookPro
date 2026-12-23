@@ -29,6 +29,21 @@ export interface TerminalWorker {
   name: string;
 }
 
+// A service added to a wash on top of the one it started with.
+export interface WashExtra {
+  id: string;
+  service: { id: string; name: string };
+  priceRsd: number;
+  addedBy: TerminalWorker;
+  addedAt: string;
+}
+
+// The id is made on the tablet, so a repeat adds nothing.
+export interface ExtraPayload {
+  id: string;
+  serviceId: string;
+}
+
 export interface Wash {
   id: string;
   reservationId: string | null;
@@ -49,6 +64,8 @@ export interface Wash {
   // The last correction of the charge; `by` is null when the owner made it.
   // Absent from a backend that does not send it yet.
   lastCorrection?: { at: string; by: TerminalWorker | null } | null;
+  // `listPriceRsd` includes these. Absent means none.
+  extras?: WashExtra[];
 }
 
 export interface TerminalSession {
@@ -88,9 +105,10 @@ export interface WalkInPayload {
 }
 
 export async function getReservations(
-  date: string
+  date: string,
+  signal?: AbortSignal
 ): Promise<TerminalReservation[]> {
-  return apiFetch<TerminalReservation[]>(`/reservations?date=${date}`);
+  return apiFetch<TerminalReservation[]>(`/reservations?date=${date}`, { signal });
 }
 
 export async function cancelReservation(id: string): Promise<void> {
@@ -111,6 +129,7 @@ export async function createWalkIn(
   return apiFetch(`/reservations/walk-in`, {
     method: "POST",
     body: payload,
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
 }
 
@@ -152,10 +171,19 @@ export interface ChargePayload {
 
 export async function completeWash(
   id: string,
-  payload: ChargePayload & { priceReason: string | null },
+  payload: ChargePayload & { priceReason: string | null; extras?: ExtraPayload[] },
   terminalToken: string,
 ): Promise<Wash> {
   return apiFetch<Wash>(`/washes/${id}/complete`, {
+    method: "POST",
+    body: payload,
+    token: terminalToken,
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+}
+
+export async function addExtra(washId: string, payload: ExtraPayload, terminalToken: string): Promise<Wash> {
+  return apiFetch<Wash>(`/washes/${washId}/extras`, {
     method: "POST",
     body: payload,
     token: terminalToken,

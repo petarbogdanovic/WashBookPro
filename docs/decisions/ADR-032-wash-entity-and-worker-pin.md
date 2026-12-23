@@ -37,7 +37,12 @@ cenu, razlog niže cene, način plaćanja (keš ili kartica) i podatke o stornu
 - Unos pranja se ne odbija zato što je boks zauzet po rasporedu. Pranje je
   činjenica, a raspored je plan.
 - ID pranja pravi tablet, pa ponovljen zahtev ne pravi duplikat.
-- Jedno pranje ima jednu uslugu. Podusluge su u `docs/ideje.md`.
+- Pranje ima jednu osnovnu uslugu. Podusluge su u `docs/ideje.md`.
+  Izmena 2026-12-23 (Sprint A3): kad pranje kreće iz rezervacije, osnovna usluga je uvek
+  rezervisana i radnik je ne menja. Dok pranje nije naplaćeno, radnik uz PIN može da doda
+  usluge iz cenovnika. Svaka dodata usluga čuva cenu, radnika i vreme u posebnoj tabeli, a
+  cenovna cena pranja je zbir. Dodata usluga se ne briše: ako kupac odustane ili želi drugu
+  uslugu umesto rezervisane, radnik pri naplati snižava cenu uz razlog.
 
 ### 2. Veza sa rezervacijom
 

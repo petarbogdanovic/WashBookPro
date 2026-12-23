@@ -1,27 +1,34 @@
-import { ReservationItem } from "@/lib/dashboard-api";
+import { BayItem, ReservationItem } from "@/lib/dashboard-api";
 import { belgradeTimeString } from "@/lib/date-format";
 
 const STATUS_COLORS: Record<number, string> = {
-  0: "bg-yellow-100 border-yellow-300 text-yellow-800",
-  1: "bg-blue-100 border-blue-300 text-blue-800",
-  2: "bg-purple-100 border-purple-300 text-purple-800",
-  3: "bg-green-100 border-green-300 text-green-800",
-  4: "bg-gray-100 border-gray-300 text-gray-500",
+  // Mixed with the surface, not transparent: the hour lines stay behind the block.
+  0: "bg-[color-mix(in_srgb,var(--wb-pending)_8%,var(--wb-surface))] border-[var(--wb-pending)]/40 text-[var(--wb-pending)]",
+  1: "bg-[color-mix(in_srgb,var(--wb-accent-text)_8%,var(--wb-surface))] border-[var(--wb-accent-text)]/40 text-[var(--wb-accent-text)]",
+  2: "bg-[color-mix(in_srgb,var(--wb-progress)_8%,var(--wb-surface))] border-[var(--wb-progress)]/40 text-[var(--wb-progress)]",
+  3: "bg-[color-mix(in_srgb,var(--wb-success)_5%,var(--wb-surface))] border-[var(--wb-success)]/40 text-[var(--wb-success)]",
+  4: "bg-[var(--wb-surface-muted)] border-[var(--wb-border)] text-[var(--wb-muted)]",
+  // Dashed, so it is not told from "pending" by the hue alone.
+  5: "border-dashed bg-[var(--wb-surface)] border-[var(--wb-warning)] text-[var(--wb-warning)]",
 };
 
 const HOURS = Array.from({ length: 11 }, (_, i) => i + 8); // 8–18
 
-type Props = { reservations: ReservationItem[]; date: Date };
+type Props = { reservations: ReservationItem[]; bays: BayItem[] };
 
-export function ReservationCalendar({ reservations, date }: Props) {
+export function ReservationCalendar({ reservations, bays: allBays }: Props) {
+  // Every active bay, and a switched-off one that still has a reservation that day.
   const bays = Array.from(
-    new Map(reservations.map((r) => [r.bay.id, r.bay.name])).entries()
+    new Map([
+      ...allBays.filter((b) => b.isActive).map((b) => [b.id, b.name] as const),
+      ...reservations.map((r) => [r.bay.id, r.bay.name] as const),
+    ]),
   ).map(([id, name]) => ({ id, name }));
 
   if (bays.length === 0) {
     return (
-      <div className="rounded-lg border border-gray-200 bg-white p-8 text-center text-sm text-gray-400">
-        Nema rezervacija za izabrani dan.
+      <div className="rounded-lg border border-[var(--wb-border)] bg-[var(--wb-surface)] p-8 text-center text-sm text-[var(--wb-muted)]">
+        Nema aktivnih boksova.
       </div>
     );
   }
@@ -38,15 +45,20 @@ export function ReservationCalendar({ reservations, date }: Props) {
   }
 
   return (
-    <div className="overflow-auto rounded-lg border border-gray-200 bg-white">
+    <div className="overflow-auto rounded-lg border border-[var(--wb-border)] bg-[var(--wb-surface)]">
+      {reservations.length === 0 && (
+        <p className="border-b border-[var(--wb-border)] p-3 text-center text-sm text-[var(--wb-muted)]">
+          Nema rezervacija za izabrani dan.
+        </p>
+      )}
       <div className="flex">
         {/* Vremenska osa */}
-        <div className="w-14 shrink-0 border-r border-gray-200">
-          <div className="h-10 border-b border-gray-200" />
+        <div className="w-14 shrink-0 border-r border-[var(--wb-border)]">
+          <div className="h-10 border-b border-[var(--wb-border)]" />
           {HOURS.map((h) => (
             <div
               key={h}
-              className="flex h-16 items-start justify-end pr-2 pt-1 text-xs text-gray-400"
+              className="flex h-16 items-start justify-end pr-2 pt-1 text-xs text-[var(--wb-muted)]"
             >
               {h}:00
             </div>
@@ -59,9 +71,9 @@ export function ReservationCalendar({ reservations, date }: Props) {
             (r) => r.bay.id === bay.id
           );
           return (
-            <div key={bay.id} className="min-w-40 flex-1 border-r border-gray-200 last:border-r-0">
+            <div key={bay.id} className="min-w-0 flex-1 border-r border-[var(--wb-border)] last:border-r-0">
               {/* Header */}
-              <div className="flex h-10 items-center justify-center border-b border-gray-200 text-xs font-semibold text-gray-600">
+              <div className="flex h-10 items-center justify-center overflow-hidden border-b border-[var(--wb-border)] px-1 text-center text-xs font-semibold text-[var(--wb-muted)]">
                 {bay.name}
               </div>
               {/* Grid */}
@@ -69,7 +81,7 @@ export function ReservationCalendar({ reservations, date }: Props) {
                 {HOURS.map((h) => (
                   <div
                     key={h}
-                    className="absolute w-full border-b border-gray-100"
+                    className="absolute w-full border-b border-[var(--wb-border)]"
                     style={{ top: `${(h - 8) * 64}px`, height: "64px" }}
                   />
                 ))}
@@ -82,8 +94,8 @@ export function ReservationCalendar({ reservations, date }: Props) {
                       height: `${getHeight(r.startsAt, r.endsAt)}px`,
                     }}
                   >
-                    <div className="font-medium">{r.customer.name}</div>
-                    <div className="truncate opacity-75">{r.service.name}</div>
+                    <div className="truncate font-medium">{r.customer.name}</div>
+                    <div className="truncate">{r.service.name}</div>
                   </div>
                 ))}
               </div>

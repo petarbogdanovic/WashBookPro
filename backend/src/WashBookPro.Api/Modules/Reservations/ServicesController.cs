@@ -7,6 +7,12 @@ using WashBookPro.Api.Common.Persistence;
 [Route("services")]
 public class ServicesController : ControllerBase
 {
+    private const decimal MaxPriceRsd = 1_000_000;
+    private const int MinDurationMinutes = 5;
+    private const int MaxDurationMinutes = 720;
+    private const string PriceError = "Unesite ispravnu cenu (od 0 do 1.000.000, najviše dve decimale).";
+    private const string DurationError = "Trajanje mora biti od 5 do 720 minuta.";
+
     private readonly AppDbContext _db;
     private readonly ITenantContext _tenantContext;
 
@@ -62,6 +68,7 @@ public class ServicesController : ControllerBase
     {
         var tenantId = _tenantContext.TenantId;
         if (tenantId is null) return Unauthorized();
+        if (Refuse(req.PriceRsd, req.DurationMinutes) is { } refusal) return refusal;
 
         var service = new Service
         {
@@ -94,6 +101,7 @@ public class ServicesController : ControllerBase
             .FirstOrDefaultAsync(s => s.Id == id && s.TenantId == tenantId);
 
         if (service == null) return NotFound();
+        if (Refuse(req.PriceRsd, req.DurationMinutes) is { } refusal) return refusal;
 
         if (req.Name != null) service.Name = req.Name;
         if (req.VehicleCategory != null) service.VehicleCategory = req.VehicleCategory;
@@ -107,6 +115,16 @@ public class ServicesController : ControllerBase
         return Ok(new ServiceResponse(
             service.Id, service.Name, service.VehicleCategory,
             service.ServiceType, service.DurationMinutes, service.PriceRsd, service.IsActive));
+    }
+
+    // Null values are not being changed.
+    private BadRequestObjectResult? Refuse(decimal? price, int? duration)
+    {
+        if (price is { } p && (p < 0 || p > MaxPriceRsd || decimal.Round(p, 2) != p))
+            return BadRequest(new { error = PriceError });
+        if (duration is < MinDurationMinutes or > MaxDurationMinutes)
+            return BadRequest(new { error = DurationError });
+        return null;
     }
 
     // Owner — soft delete

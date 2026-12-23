@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using WashBookPro.Api.Modules.Reservations.Entities;
+using WashBookPro.Api.Modules.Tenants.Entities;
 using WashBookPro.Api.Tests.Infrastructure;
 using Xunit;
 
@@ -220,6 +222,146 @@ public sealed class AvailabilityTests(PostgresFixture fixture)
 
         Assert.Empty(slots);
     }
+
+    // ---- weekdays -------------------------------------------------------------------
+
+    // 2030-01-14 is a Monday.
+    [Fact]
+    public async Task Every_weekday_uses_its_own_hours()
+    {
+        var tenant = await _data.CreateTenantAsync();
+        await _data.CreateBayAsync(tenant.Id, "A");
+        var service = await _data.CreateServiceAsync(tenant.Id, 30);
+        // Day d opens at (7 + d):00 and stays open for one hour.
+        for (var day = 1; day <= 7; day++)
+            await SetHoursAsync(tenant.Id, day, new TimeOnly(7 + day, 0), new TimeOnly(8 + day, 0));
+        using var client = fixture.Factory.CreateClient();
+
+        for (var day = 1; day <= 7; day++)
+        {
+            var date = new DateOnly(2030, 1, 13 + day);
+
+            var slots = await GetSlotsAsync(client, date, service.Id, tenant.Slug);
+
+            Assert.Equal([At(date, 6 + day, 0)], slots.Select(s => s.StartsAt));
+        }
+    }
+
+    [Fact]
+    public async Task A_closed_day_has_no_slots_and_the_other_days_are_unchanged()
+    {
+        var tenant = await _data.CreateTenantAsync();
+        await _data.CreateBayAsync(tenant.Id, "A");
+        var service = await _data.CreateServiceAsync(tenant.Id, 30);
+        // Winter is a Tuesday.
+        await SetHoursAsync(tenant.Id, 2, null, null);
+        using var client = fixture.Factory.CreateClient();
+
+        Assert.Empty(await GetSlotsAsync(client, Winter, service.Id, tenant.Slug));
+        Assert.Equal(13, (await GetSlotsAsync(client, Winter.AddDays(1), service.Id, tenant.Slug)).Count);
+    }
+
+    // The clocks change on Sunday 2030-03-31 (02:00 to 03:00) and 2030-10-27.
+    [Theory]
+    [InlineData("2030-03-24", "08:00", "09:00", "2030-03-24T07:00:00Z")]
+    [InlineData("2030-03-31", "08:00", "09:00", "2030-03-31T06:00:00Z")]
+    [InlineData("2030-10-20", "08:00", "09:00", "2030-10-20T06:00:00Z")]
+    [InlineData("2030-10-27", "08:00", "09:00", "2030-10-27T07:00:00Z")]
+    // 02:00 does not exist that day: the wash opens at 03:00 and closes at 04:00.
+    [InlineData("2030-03-31", "02:00", "04:00", "2030-03-31T01:00:00Z")]
+    // Both times are skipped: nothing to offer.
+    [InlineData("2030-03-31", "02:00", "02:30", null)]
+    public async Task Days_of_a_clock_change(string day, string opens, string closes, string? first)
+    {
+        var tenant = await _data.CreateTenantAsync();
+        await _data.CreateBayAsync(tenant.Id, "A");
+        var service = await _data.CreateServiceAsync(tenant.Id, 30);
+        await SetHoursAsync(tenant.Id, 7, TimeOnly.Parse(opens), TimeOnly.Parse(closes));
+        using var client = fixture.Factory.CreateClient();
+
+        var slots = await GetSlotsAsync(client, DateOnly.Parse(day), service.Id, tenant.Slug);
+
+        Assert.Equal(
+            first is null ? [] : [DateTimeOffset.Parse(first)],
+            slots.Select(s => s.StartsAt).ToList());
+    }
+
+    // ---- washes in progress ---------------------------------------------------------
+
+    // The server's clock: Winter at 10:00 in Belgrade, so today's first slot is 09:30Z.
+    private static readonly DateTimeOffset Now = At(Winter, 9, 0);
+
+    [Fact]
+    public async Task A_running_wash_blocks_its_bay_for_the_service_and_the_extras()
+    {
+        var (tenant, bay, service) = await ArrangeWashAsync();
+        // 30 + 60 minutes from 08:50Z: until 10:20Z, plus the 15 minute buffer.
+        await _data.CreateWashAsync(tenant.Id, bay.Id, service.Id, At(Winter, 8, 50), extraMinutes: [45, 15]);
+        using var factory = FixedClock.Factory(fixture, Now);
+        using var client = factory.CreateClient();
+
+        var slots = await GetSlotsAsync(client, Winter, service.Id, tenant.Slug);
+
+        Assert.Equal(At(Winter, 10, 35), slots[0].StartsAt);
+    }
+
+    [Fact]
+    public async Task A_running_wash_does_not_block_another_bay()
+    {
+        var (tenant, bay, service) = await ArrangeWashAsync();
+        var other = await _data.CreateBayAsync(tenant.Id, "B");
+        await _data.CreateWashAsync(tenant.Id, bay.Id, service.Id, At(Winter, 8, 50), extraMinutes: [60]);
+        using var factory = FixedClock.Factory(fixture, Now);
+        using var client = factory.CreateClient();
+
+        var slots = await GetSlotsAsync(client, Winter, service.Id, tenant.Slug);
+
+        Assert.Equal((At(Winter, 9, 30), other.Id), (slots[0].StartsAt, slots[0].BayId));
+    }
+
+    [Fact]
+    public async Task A_wash_forgotten_yesterday_blocks_neither_today_nor_later_days()
+    {
+        var (tenant, bay, service) = await ArrangeWashAsync();
+        await _data.CreateWashAsync(tenant.Id, bay.Id, service.Id, At(Winter.AddDays(-1), 9, 0));
+        using var factory = FixedClock.Factory(fixture, Now);
+        using var client = factory.CreateClient();
+
+        var today = await GetSlotsAsync(client, Winter, service.Id, tenant.Slug);
+        var tomorrow = await GetSlotsAsync(client, Winter.AddDays(1), service.Id, tenant.Slug);
+
+        Assert.Equal(At(Winter, 9, 30), today[0].StartsAt);
+        Assert.Equal(13, tomorrow.Count);
+        Assert.Equal(At(Winter.AddDays(1), 7, 0), tomorrow[0].StartsAt);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task A_completed_or_voided_wash_does_not_block(bool completed, bool voided)
+    {
+        var (tenant, bay, service) = await ArrangeWashAsync();
+        await _data.CreateWashAsync(
+            tenant.Id, bay.Id, service.Id, At(Winter, 8, 50),
+            completed: completed, voided: voided, extraMinutes: [60]);
+        using var factory = FixedClock.Factory(fixture, Now);
+        using var client = factory.CreateClient();
+
+        var slots = await GetSlotsAsync(client, Winter, service.Id, tenant.Slug);
+
+        Assert.Equal(At(Winter, 9, 30), slots[0].StartsAt);
+    }
+
+    private async Task<(Tenant Tenant, Bay Bay, Service Service)> ArrangeWashAsync()
+    {
+        var tenant = await _data.CreateTenantAsync();
+        var bay = await _data.CreateBayAsync(tenant.Id, "A");
+        var service = await _data.CreateServiceAsync(tenant.Id, 30);
+        return (tenant, bay, service);
+    }
+
+    private Task SetHoursAsync(Guid tenantId, int day, TimeOnly? opens, TimeOnly? closes) =>
+        _data.SetOpeningHoursAsync(tenantId, day, opens, closes);
 
     private static DateTimeOffset At(DateOnly date, int hour, int minute) =>
         new(date.Year, date.Month, date.Day, hour, minute, 0, TimeSpan.Zero);

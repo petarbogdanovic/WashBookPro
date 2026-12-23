@@ -2,10 +2,17 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { createReservation, ReservationConflictError, ReservationRateLimitError } from "@/lib/booking-api";
+import {
+    createReservation,
+    ReservationConflictError,
+    ReservationRateLimitError,
+    ReservationRejectedError,
+} from "@/lib/booking-api";
 import { formatDateSr, formatTimeSr } from "@/lib/date-format";
 import { BookingAction, BookingState } from "./bookingReducer";
 import { parseLocalDateString } from "./DateTimeStep";
+import { serviceLabel } from "./summary";
+import { saveBooking } from "./success/bookingStore";
 
 interface Props {
     slug: string;
@@ -17,17 +24,20 @@ interface Props {
 // filled in later steps) we don't show a bare error here: dispatch SLOT_TAKEN, which
 // sends them back to step 2 with the stale slot cleared and a fresh availability
 // fetch triggered (see availabilityRefreshToken in bookingReducer.ts) — everything
-// else they typed survives. Any other failure (validation/network/500) is a plain
-// inline message on this step; nothing in the state needs to change for those.
+// else they typed survives. A 400 with a message shows it, with a way back to the
+// customer's data. Any other failure (network/500) is a plain inline message.
 export function ConfirmationStep({ slug, state, dispatch }: Props) {
     const router = useRouter();
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // The server refused what was typed, so the way back is offered with the message.
+    const [rejected, setRejected] = useState(false);
 
     const handleConfirm = async () => {
         if (!state.slot || !state.serviceId) return;
         setSubmitting(true);
         setError(null);
+        setRejected(false);
         try {
             const result = await createReservation({
                 tenantSlug: slug,
@@ -41,20 +51,18 @@ export function ConfirmationStep({ slug, state, dispatch }: Props) {
                 notes: state.notes || undefined,
             });
 
-            // email is deliberately left out of the URL — it's PII that would
-            // otherwise sit in browser history, server logs, and the Referer header,
-            // and travel along if the customer forwards the link. The success page
-            // says a confirmation was sent, without repeating the address.
-            const params = new URLSearchParams({
+            // Only what the success page shows; the email is not kept, the page
+            // says a confirmation was sent without repeating the address.
+            saveBooking(slug, result.id, {
                 name: state.customerName ?? "",
                 service: state.serviceName ?? "",
                 startsAt: state.slot.startsAt,
                 endsAt: state.slot.endsAt,
-                price: String(state.servicePriceRsd ?? 0),
-                emailSent: result.emailSent ? "1" : "0",
+                price: state.servicePriceRsd ?? 0,
+                plate: state.plateNumber || undefined,
+                emailSent: result.emailSent,
             });
-            if (state.plateNumber) params.set("plate", state.plateNumber);
-            router.push(`/book/${slug}/success?${params.toString()}`);
+            router.push(`/book/${slug}/success?id=${encodeURIComponent(result.id)}`);
         } catch (err) {
             if (err instanceof ReservationConflictError) {
                 dispatch({ type: "SLOT_TAKEN" });
@@ -62,6 +70,12 @@ export function ConfirmationStep({ slug, state, dispatch }: Props) {
             }
             if (err instanceof ReservationRateLimitError) {
                 setError("Previše pokušaja rezervacije. Pokušajte ponovo za nekoliko minuta.");
+                setSubmitting(false);
+                return;
+            }
+            if (err instanceof ReservationRejectedError) {
+                setError(err.message);
+                setRejected(true);
                 setSubmitting(false);
                 return;
             }
@@ -78,9 +92,7 @@ export function ConfirmationStep({ slug, state, dispatch }: Props) {
                 <div className="flex justify-between gap-4">
                     <dt className="text-[var(--wb-muted)] shrink-0">Usluga</dt>
                     <dd className="font-medium text-[var(--wb-fg)] text-right">
-                        <div>
-                            {state.category} · {state.serviceName}
-                        </div>
+                        <div>{serviceLabel(state)}</div>
                         {state.serviceDurationMinutes != null && state.servicePriceRsd != null && (
                             <div className="text-[var(--wb-muted)]">
                                 {state.serviceDurationMinutes} min · {state.servicePriceRsd} RSD
@@ -131,7 +143,19 @@ export function ConfirmationStep({ slug, state, dispatch }: Props) {
                 )}
             </dl>
 
-            {error && <p className="text-sm text-[var(--wb-error)]">{error}</p>}
+            {error && (
+                <div role="alert" className="text-sm">
+                    <p className="text-[var(--wb-danger)]">{error}</p>
+                    {rejected && (
+                        <button
+                            onClick={() => dispatch({ type: "JUMP_TO_STEP", step: 3 })}
+                            className="mt-1 font-semibold text-[var(--wb-accent)] underline"
+                        >
+                            Izmeni podatke
+                        </button>
+                    )}
+                </div>
+            )}
 
             <div className="flex items-center gap-3 pt-2">
                 <button

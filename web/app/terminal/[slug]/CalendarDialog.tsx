@@ -16,6 +16,8 @@ import {
 interface Props {
   date: string;
   today: string;
+  // Days before this one cannot be picked.
+  min?: string;
   onPick: (date: string) => void;
   onClose: () => void;
 }
@@ -51,11 +53,12 @@ const classNames = {
   weekday: "w-16 pb-1 text-center font-mono text-base uppercase text-[var(--wb-muted)]",
   week: "flex",
   day: "group size-16 p-1",
+  disabled: "opacity-30",
   day_button:
     "flex size-14 items-center justify-center rounded-xl text-lg font-medium group-data-[today=true]:border-2 group-data-[today=true]:border-[var(--wb-accent-text)] group-data-[today=true]:text-[var(--wb-accent-text)] group-data-[selected=true]:bg-[var(--wb-accent)] group-data-[selected=true]:text-[var(--wb-on-accent)] group-data-[today=true]:group-data-[selected=true]:text-[var(--wb-on-accent)]",
 };
 
-export default function CalendarDialog({ date, today, onPick, onClose }: Props) {
+export default function CalendarDialog({ date, today, min, onPick, onClose }: Props) {
   const [month, setMonth] = useState(() => toCalendarDate(date));
 
   return (
@@ -80,6 +83,7 @@ export default function CalendarDialog({ date, today, onPick, onClose }: Props) 
           onMonthChange={setMonth}
           today={toCalendarDate(today)}
           selected={toCalendarDate(date)}
+          disabled={min ? { before: toCalendarDate(min) } : undefined}
           onSelect={(day) => onPick(fromCalendarDate(day))}
           classNames={classNames}
           formatters={formatters}

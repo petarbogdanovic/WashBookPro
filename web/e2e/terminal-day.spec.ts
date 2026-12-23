@@ -304,7 +304,7 @@ test("a future day allows only cancelling", async ({ page }) => {
   await expect(dateButton(page)).toHaveText(/^sreda/);
   await expect(page.getByRole("button", { name: /Otkaži/ })).toHaveCount(2);
   await expect(page.getByRole("button", { name: /Počni|Završi|Walk-in|Novo pranje|Nije došao/ })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Zakaži" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Zakaži termin" })).toBeVisible();
   await expect(page.getByText("Prošli dan, samo pregled")).toBeHidden();
 });
 
@@ -493,7 +493,7 @@ test("design review screenshots", async ({ page }) => {
       await page.setViewportSize(size);
       const shot = async (name: string) => {
         // Let dialog animations end.
-        await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+        await page.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)));
         await page.screenshot({
           path: `${SCREENS}/${name}-${theme}-${size.width}x${size.height}.png`,
           // A dialog covers the viewport only, not the page below the fold.
@@ -516,8 +516,8 @@ test("design review screenshots", async ({ page }) => {
       await shot("calendar");
       await page.keyboard.press("Escape");
 
-      await page.getByRole("button", { name: "Zakaži" }).click();
-      await expect(page.getByRole("heading", { name: "Nova rezervacija" })).toBeVisible();
+      await page.getByRole("button", { name: "Zakaži termin" }).click();
+      await expect(page.getByRole("heading", { name: "Zakaži termin" })).toBeVisible();
       await shot("phone-reservation");
       await page.getByRole("button", { name: "Zatvori" }).click();
 

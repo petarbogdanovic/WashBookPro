@@ -15,7 +15,7 @@ interface Options {
   onAttempt: () => void;
   onSent: (wash: Wash, confirmedBy: TerminalWorker) => void;
   // The server said no. `unanswered`: an earlier attempt got no answer.
-  onRefused?: (status: number, unanswered: boolean) => void;
+  onRefused?: (status: number, unanswered: boolean, message: string) => void;
   reload: () => void;
   // Opened again from what was saved: an earlier send may have reached the server.
   reopened: boolean;
@@ -81,7 +81,7 @@ export function usePinSubmit({ requestKey, missing, send, onAttempt, onSent, onR
         } else {
           setMessage((err as ApiError).message);
           setPicked(null);
-          onRefused?.(status, unanswered);
+          onRefused?.(status, unanswered, (err as ApiError).message);
           if (status === 403 || status === 404) reload();
         }
       }

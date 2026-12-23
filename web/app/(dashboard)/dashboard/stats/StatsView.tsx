@@ -1,56 +1,64 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { LoadError } from "@/components/dashboard/LoadError";
 import { getDashboardStats, type StatsResponse } from "@/lib/dashboard-api";
 import { belgradeDateString } from "@/lib/date-format";
 
 function KpiCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="rounded-lg border border-gray-200 bg-white p-5">
-      <p className="text-sm font-medium text-gray-500">{label}</p>
-      <p className="mt-1 text-3xl font-bold text-gray-900">{value}</p>
-      {sub && <p className="mt-1 text-xs text-gray-400">{sub}</p>}
+    <div className="rounded-lg border border-[var(--wb-border)] bg-[var(--wb-surface)] p-5">
+      <p className="text-sm font-medium text-[var(--wb-muted)]">{label}</p>
+      <p className="mt-1 text-3xl font-bold text-[var(--wb-fg)]">{value}</p>
+      {sub && <p className="mt-1 text-xs text-[var(--wb-muted)]">{sub}</p>}
     </div>
   );
 }
 
 export function StatsView() {
   const [date, setDate] = useState<Date>(new Date());
-  const [stats, setStats] = useState<StatsResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  // Keyed by the question asked, so neither a failure nor a late answer for
+  // another day ever shows as this day.
+  const [answer, setAnswer] = useState<{ key: string; stats: StatsResponse | null }>();
+  const day = belgradeDateString(date);
+  const key = `${day}|${attempt}`;
 
   useEffect(() => {
-    setLoading(true);
-    getDashboardStats(belgradeDateString(date))
-      .then(setStats)
-      .catch(() => setError("Greška pri učitavanju statistika."))
-      .finally(() => setLoading(false));
-  }, [date]);
+    let ignore = false;
+    getDashboardStats(day).then(
+      (stats) => !ignore && setAnswer({ key, stats }),
+      () => !ignore && setAnswer({ key, stats: null }),
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [day, key]);
+
+  const current = answer?.key === key ? answer : null;
+  const stats = current?.stats;
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-gray-900">Statistike</h1>
+        <h1 className="text-xl font-semibold text-[var(--wb-fg)]">Statistike</h1>
         <input
           type="date"
           value={belgradeDateString(date)}
           onChange={(e) => setDate(new Date(e.target.value))}
-          className="rounded-md border border-gray-200 px-3 py-1.5 text-sm outline-none focus:border-blue-500"
+          className="rounded-md border border-[var(--wb-border-strong)] bg-[var(--wb-surface)] px-3 py-1.5 text-sm text-[var(--wb-fg)] outline-none focus:border-[var(--wb-accent)]"
         />
       </div>
 
-      {error && (
-        <div className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-600">{error}</div>
-      )}
-
-      {loading ? (
-        <div className="text-sm text-gray-400">Učitavanje...</div>
-      ) : stats ? (
+      {!current ? (
+        <div className="text-sm text-[var(--wb-muted)]">Učitavanje...</div>
+      ) : !stats ? (
+        <LoadError message="Greška pri učitavanju statistika. Pokušajte ponovo." onRetry={() => setAttempt((n) => n + 1)} />
+      ) : (
         <>
           {/* Danas */}
           <div>
-            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-gray-400">
+            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-[var(--wb-muted)]">
               Danas —{" "}
               {date.toLocaleDateString("sr-Latn-RS", {
                 day: "numeric",
@@ -67,7 +75,7 @@ export function StatsView() {
               <KpiCard
                 label="Završene"
                 value={String(stats.today.completed)}
-                sub={`${stats.today.cancelled} otkazanih`}
+                sub={`Otkazano: ${stats.today.cancelled}`}
               />
               <KpiCard
                 label="Na čekanju"
@@ -83,7 +91,7 @@ export function StatsView() {
 
           {/* Mesec */}
           <div>
-            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-gray-400">
+            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-[var(--wb-muted)]">
               Ovaj mesec
             </h2>
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
@@ -103,7 +111,7 @@ export function StatsView() {
             </div>
           </div>
         </>
-      ) : null}
+      )}
     </div>
   );
 }

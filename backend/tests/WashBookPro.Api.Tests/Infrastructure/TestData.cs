@@ -5,6 +5,8 @@ using WashBookPro.Api.Common.Persistence;
 using WashBookPro.Api.Modules.Auth.Entities;
 using WashBookPro.Api.Modules.Reservations.Entities;
 using WashBookPro.Api.Modules.Tenants.Entities;
+using WashBookPro.Api.Modules.Washes.Entities;
+using WashBookPro.Api.Modules.Workers.Entities;
 
 namespace WashBookPro.Api.Tests.Infrastructure;
 
@@ -117,6 +119,86 @@ public sealed class TestData(PostgresFixture fixture)
         db.Reservations.Add(reservation);
         await db.SaveChangesAsync();
         return reservation;
+    }
+
+    public async Task SetOpeningHoursAsync(Guid tenantId, int day, TimeOnly? opensAt, TimeOnly? closesAt)
+    {
+        using var scope = fixture.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.TenantOpeningHours.Add(new TenantOpeningHours
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            Day = day,
+            OpensAt = opensAt,
+            ClosesAt = closesAt,
+        });
+        await db.SaveChangesAsync();
+    }
+
+    public async Task CreateLogoAsync(Guid tenantId)
+    {
+        using var scope = fixture.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.TenantLogos.Add(new TenantLogo
+        {
+            TenantId = tenantId,
+            Data = TestImages.Png(),
+            ContentType = "image/png",
+            Version = "seeded",
+        });
+        await db.SaveChangesAsync();
+    }
+
+    // A wash written directly, in progress unless said otherwise. Each extra is a new
+    // service of that duration.
+    public async Task CreateWashAsync(
+        Guid tenantId,
+        Guid bayId,
+        Guid serviceId,
+        DateTimeOffset startedAt,
+        bool completed = false,
+        bool voided = false,
+        params int[] extraMinutes)
+    {
+        var worker = new Worker
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            Name = "Seed worker",
+            PinHash = "unused",
+            CreatedAt = DateTimeOffset.UtcNow,
+        };
+        var wash = new Wash
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            BayId = bayId,
+            ServiceId = serviceId,
+            PlateNumber = "NS123AB",
+            StartedByWorkerId = worker.Id,
+            StartedAt = startedAt.UtcDateTime,
+            CompletedAt = completed ? startedAt.UtcDateTime.AddMinutes(1) : null,
+            VoidedAt = voided ? startedAt.UtcDateTime.AddMinutes(1) : null,
+        };
+        foreach (var minutes in extraMinutes)
+        {
+            var extra = await CreateServiceAsync(tenantId, minutes);
+            wash.Extras.Add(new WashExtra
+            {
+                Id = Guid.NewGuid(),
+                TenantId = tenantId,
+                ServiceId = extra.Id,
+                AddedByWorkerId = worker.Id,
+                AddedAt = startedAt.UtcDateTime,
+            });
+        }
+
+        using var scope = fixture.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Workers.Add(worker);
+        db.Washes.Add(wash);
+        await db.SaveChangesAsync();
     }
 
     public async Task<string> CreateUserAsync(Guid tenantId, string role)

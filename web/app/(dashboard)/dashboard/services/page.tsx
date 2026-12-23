@@ -8,6 +8,7 @@ import {
   toggleService,
   deactivateService,
 } from "@/lib/dashboard-api";
+import { LoadError } from "@/components/dashboard/LoadError";
 import { Plus, Pencil, PowerOff, Power } from "lucide-react";
 import {
   Dialog,
@@ -26,6 +27,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ComboboxInput } from "@/components/ui/combobox-input";
+import { VEHICLE_CATEGORY_CODES, vehicleCategoryLabel } from "@/lib/vehicle-category";
 
 type Service = {
   id: string;
@@ -40,21 +42,22 @@ type Service = {
 // const VEHICLE_CATEGORIES = ["Car", "SUV", "Van"];
 // const SERVICE_TYPES = ["Basic", "Deep"];
 
-const categoryLabel: Record<string, string> = {
-  Car: "Automobil",
-  SUV: "SUV",
-  Van: "Kombi",
-};
-
 const typeLabel: Record<string, string> = {
   Basic: "Obično pranje",
   Deep: "Dubinsko pranje",
 };
 
+// A value typed by hand has no translation and is shown as it is.
+const categoryName = (value: string) => vehicleCategoryLabel(value) || "Ostalo";
+const typeName = (value: string) => typeLabel[value] ?? (value || "Ostalo");
+
+const primary = "bg-[var(--wb-accent)] text-[var(--wb-on-accent)] hover:bg-[var(--wb-accent)]/90";
+
 
 export default function ServicesPage() {
   const [services, setServices] = useState<Service[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [form, setForm] = useState({
     name: "",
@@ -65,17 +68,17 @@ export default function ServicesPage() {
   });
   const [saving, setSaving] = useState(false);
 
-  async function load() {
-    // const token = getAccessToken();
-    // if (!token) return;
-    try {
-      const data = await getServices();
-      setServices(data);
-    } finally {
-      setLoading(false);
-    }
+  function load() {
+    return getServices()
+      .then(
+        (data) => {
+          setServices(data);
+          setLoadFailed(false);
+        },
+        () => setLoadFailed(true),
+      )
+      .finally(() => setLoading(false));
   }
- 
 
   useEffect(() => { load(); }, []);
 
@@ -100,6 +103,11 @@ async function handleCreate() {
   }
 }
 
+  function retry() {
+    setLoading(true);
+    load();
+  }
+
   async function handleToggle(service: Service) {
     // const token = getAccessToken();
     // if (!token) return;
@@ -107,7 +115,10 @@ async function handleCreate() {
     await load();
   }
   const existingCategories = [...new Set(services.map((s) => s.vehicleCategory))];
-  const existingTypes = [...new Set(services.map((s) => s.serviceType))];
+  // The known codes are always offered: otherwise a Serbian name typed before the
+  // first such service exists would be saved as a new value.
+  const categoryOptions = [...new Set([...VEHICLE_CATEGORY_CODES, ...existingCategories])];
+  const typeOptions = [...new Set([...Object.keys(typeLabel), ...services.map((s) => s.serviceType)])];
 
   // Grupiši po kategoriji
   const grouped = existingCategories.map((cat) => ({
@@ -119,61 +130,74 @@ async function handleCreate() {
   return (
     <div>
       <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-gray-900">Usluge</h1>
-        <Button onClick={() => setDialogOpen(true)}>
-          <Plus className="mr-2 h-4 w-4" />
-          Nova usluga
-        </Button>
+        <h1 className="text-xl font-semibold text-[var(--wb-fg)]">Usluge</h1>
+        {!loading && !loadFailed && (
+          <Button className={primary} onClick={() => setDialogOpen(true)}>
+            <Plus className="mr-2 h-4 w-4" />
+            Nova usluga
+          </Button>
+        )}
       </div>
 
       {loading ? (
-        <p className="text-sm text-gray-500">Učitavanje...</p>
+        <p className="text-sm text-[var(--wb-muted)]">Učitavanje...</p>
+      ) : loadFailed ? (
+        <LoadError message="Greška pri učitavanju usluga. Pokušajte ponovo." onRetry={retry} />
+      ) : services.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-[var(--wb-border-strong)] p-6 text-center text-sm text-[var(--wb-muted)]">
+          Još nema usluga. Dodajte prvu preko dugmeta „Nova usluga“ da bi mušterije mogle da zakažu termin.
+        </p>
       ) : (
         <div className="space-y-6">
           {grouped.map(({ category, services: catServices }) => (
             <div key={category}>
-              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wider text-gray-400">
-                {categoryLabel[category]}
+              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wider text-[var(--wb-muted)]">
+                {categoryName(category)}
               </h2>
-              <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
-                <table className="w-full text-sm">
-                  <thead className="border-b border-gray-100 bg-gray-50">
+              <div className="overflow-hidden rounded-lg border border-[var(--wb-border)] bg-[var(--wb-surface)]">
+                <table className="w-full text-sm max-lg:block">
+                  <thead className="border-b border-[var(--wb-border)] bg-[var(--wb-bg)] max-lg:hidden">
                     <tr>
-                      <th className="px-4 py-3 text-left font-medium text-gray-600">Naziv</th>
-                      <th className="px-4 py-3 text-left font-medium text-gray-600">Tip</th>
-                      <th className="px-4 py-3 text-left font-medium text-gray-600">Trajanje</th>
-                      <th className="px-4 py-3 text-left font-medium text-gray-600">Cena</th>
-                      <th className="px-4 py-3 text-left font-medium text-gray-600">Status</th>
+                      <th className="px-4 py-3 text-left font-medium text-[var(--wb-muted)]">Naziv</th>
+                      <th className="px-4 py-3 text-left font-medium text-[var(--wb-muted)]">Tip</th>
+                      <th className="px-4 py-3 text-left font-medium text-[var(--wb-muted)]">Trajanje</th>
+                      <th className="px-4 py-3 text-left font-medium text-[var(--wb-muted)]">Cena</th>
+                      <th className="px-4 py-3 text-left font-medium text-[var(--wb-muted)]">Status</th>
                       <th className="px-4 py-3" />
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100">
+                  <tbody className="divide-y divide-[var(--wb-border)] max-lg:block">
                     {catServices.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="px-4 py-4 text-center text-gray-400">
+                      <tr className="max-lg:block">
+                        <td colSpan={6} className="max-lg:block px-4 py-4 text-center text-[var(--wb-muted)]">
                           Nema usluga
                         </td>
                       </tr>
                     ) : (
                       catServices.map((s) => (
-                        <tr key={s.id} className={s.isActive ? "" : "opacity-50"}>
-                          <td className="px-4 py-3 font-medium text-gray-900">{s.name}</td>
-                          <td className="px-4 py-3 text-gray-600">{typeLabel[s.serviceType] ?? s.serviceType}</td>
-                          <td className="px-4 py-3 text-gray-600">{s.durationMinutes} min</td>
-                          <td className="px-4 py-3 text-gray-600">{s.priceRsd.toLocaleString("sr-RS")} RSD</td>
-                          <td className="px-4 py-3">
+                        <tr
+                          key={s.id}
+                          className={`max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:items-center max-lg:gap-x-3 max-lg:gap-y-1 max-lg:p-4 max-lg:wrap-break-word ${
+                            s.isActive ? "text-[var(--wb-fg)]" : "text-[var(--wb-muted)]"
+                          }`}
+                        >
+                          <td className="px-4 py-3 font-medium max-lg:col-start-1 max-lg:row-start-1 max-lg:p-0">{s.name}</td>
+                          <td className="px-4 py-3 max-lg:col-start-1 max-lg:row-start-2 max-lg:p-0">{typeName(s.serviceType)}</td>
+                          <td className="px-4 py-3 max-lg:col-start-1 max-lg:row-start-3 max-lg:p-0">{s.durationMinutes} min</td>
+                          <td className="px-4 py-3 max-lg:col-start-2 max-lg:row-start-2 max-lg:justify-self-end max-lg:p-0">{s.priceRsd.toLocaleString("sr-RS")} RSD</td>
+                          <td className="px-4 py-3 max-lg:col-start-2 max-lg:row-start-1 max-lg:justify-self-end max-lg:p-0">
                             <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
                               s.isActive
-                                ? "bg-green-100 text-green-700"
-                                : "bg-gray-100 text-gray-500"
+                                ? "bg-[var(--wb-success)]/5 text-[var(--wb-success)]"
+                                : "bg-[var(--wb-surface-muted)] text-[var(--wb-muted)]"
                             }`}>
                               {s.isActive ? "Aktivna" : "Neaktivna"}
                             </span>
                           </td>
-                          <td className="px-4 py-3 text-right">
+                          <td className="px-4 py-3 text-right max-lg:col-start-2 max-lg:row-start-3 max-lg:p-0">
                             <button
                               onClick={() => handleToggle(s)}
-                              className="rounded p-1 text-gray-400 hover:text-gray-700"
+                              className="rounded p-1 text-[var(--wb-muted)] hover:text-[var(--wb-fg)]"
                               title={s.isActive ? "Deaktiviraj" : "Aktiviraj"}
                             >
                               {s.isActive ? (
@@ -204,6 +228,7 @@ async function handleCreate() {
             <div>
               <Label>Naziv</Label>
               <Input
+                className="placeholder:text-[var(--wb-muted)]"
                 value={form.name}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, name: e.target.value })}
                 placeholder="npr. Automobil — obično pranje"
@@ -214,7 +239,8 @@ async function handleCreate() {
                 <ComboboxInput
                     value={form.vehicleCategory}
                     onChange={(v) => setForm({ ...form, vehicleCategory: v })}
-                    options={existingCategories}
+                    options={categoryOptions}
+                    getLabel={categoryName}
                     placeholder="Izaberi kategoriju..."
                 />
             </div>
@@ -223,7 +249,8 @@ async function handleCreate() {
                 <ComboboxInput
                     value={form.serviceType}
                     onChange={(v) => setForm({ ...form, serviceType: v })}
-                    options={existingTypes}
+                    options={typeOptions}
+                    getLabel={typeName}
                     placeholder="Izaberi tip usluge..."
                 />
             </div>
@@ -231,6 +258,7 @@ async function handleCreate() {
               <div>
                 <Label>Trajanje (min)</Label>
                 <Input
+                  className="placeholder:text-[var(--wb-muted)]"
                   type="number"
                   value={form.durationMinutes}
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, durationMinutes: e.target.value })}
@@ -240,6 +268,7 @@ async function handleCreate() {
               <div>
                 <Label>Cena (RSD)</Label>
                 <Input
+                  className="placeholder:text-[var(--wb-muted)]"
                   type="number"
                   value={form.priceRsd}
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, priceRsd: e.target.value })}
@@ -251,7 +280,7 @@ async function handleCreate() {
               <Button variant="outline" onClick={() => setDialogOpen(false)}>
                 Otkaži
               </Button>
-              <Button onClick={handleCreate} disabled={saving}>
+              <Button className={primary} onClick={handleCreate} disabled={saving}>
                 {saving ? "Čuvanje..." : "Sačuvaj"}
               </Button>
             </div>

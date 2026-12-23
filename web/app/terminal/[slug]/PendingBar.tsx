@@ -10,7 +10,12 @@ const LOSS: Record<PendingKind, string> = {
   start: "Uneti podaci se brišu. Ako server nije primio pranje, ono nije upisano i mora se uneti ponovo.",
   finish: "Uneti podaci se brišu. Ako server nije primio naplatu, ona nije zapisana. Proverite karticu pranja.",
   correct: "Uneti podaci se brišu. Ako server nije primio ispravku, ostaju stari iznos i način plaćanja.",
+  extra: "Uneti podaci se brišu. Ako server nije primio uslugu, ona nije upisana. Proverite karticu pranja.",
 };
+
+// Services are told apart by name: a wash can have several unsent ones.
+const label = (item: PendingItem) =>
+  item.kind === "extra" ? `${PENDING_LABEL.extra}: ${item.extras![0].name}` : PENDING_LABEL[item.kind];
 
 interface Props {
   items: PendingItem[];
@@ -50,7 +55,7 @@ export default function PendingBar({ items, conflicts, onOpen, onRemove }: Props
               return (
                 <li key={pendingKey(item)} className="space-y-3 text-lg">
                   <p className="text-xl font-semibold">
-                    <span className="font-mono text-2xl">{item.plate}</span> · {PENDING_LABEL[item.kind]}: važi ono što je
+                    <span className="font-mono text-2xl">{item.plate}</span> · {label(item)}: važi ono što je
                     već upisano, vaš unos nije primenjen.
                   </p>
                   <dl className="grid grid-cols-2 gap-3">
@@ -100,12 +105,12 @@ export default function PendingBar({ items, conflicts, onOpen, onRemove }: Props
                   className="flex min-h-16 items-center gap-3 rounded-xl border border-[var(--wb-border-strong)] px-4 text-lg"
                 >
                   <span className="font-mono text-2xl font-semibold">{item.plate}</span>
-                  <span>{PENDING_LABEL[item.kind]}</span>
+                  <span>{label(item)}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setToRemove(item)}
-                  aria-label={`Ukloni neposlato: ${item.plate}, ${PENDING_LABEL[item.kind]}`}
+                  aria-label={`Ukloni neposlato: ${item.plate}, ${label(item)}`}
                   className="flex size-16 shrink-0 items-center justify-center rounded-xl border border-[var(--wb-border-strong)]"
                 >
                   <X className="size-7" />
@@ -126,7 +131,7 @@ export default function PendingBar({ items, conflicts, onOpen, onRemove }: Props
               {warned ? "Zatvoriti upozorenje?" : "Ukloniti neposlato?"}
             </DialogTitle>
             <DialogDescription className="text-lg text-[var(--wb-fg)]">
-              {toRemove.plate}, {PENDING_LABEL[toRemove.kind]}.{" "}
+              {toRemove.plate}, {label(toRemove)}.{" "}
               {warned
                 ? "Vaš unos se briše i više se neće videti šta ste uneli."
                 : LOSS[toRemove.kind]}

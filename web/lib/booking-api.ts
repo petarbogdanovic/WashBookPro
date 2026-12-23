@@ -8,7 +8,14 @@ export interface TenantInfo {
     phone: string | null;
     openingTime: string | null;
     closingTime: string | null;
+    openingHours?: import("./opening-hours").OpeningHoursDay[];
+    brandColor?: string | null;
+    logoVersion?: string | null;
 }
+
+// The version in the query changes with the logo, so it can be cached for long.
+export const tenantLogoUrl = (slug: string, version: string) =>
+    `${API_URL}/tenants/by-slug/${encodeURIComponent(slug)}/logo?v=${encodeURIComponent(version)}`;
 
 export interface Service {
     id: string;
@@ -91,6 +98,35 @@ export class ReservationRateLimitError extends Error {
     }
 }
 
+// Thrown for a 400 that says what is wrong; the message is the server's text,
+// written for the customer.
+export class ReservationRejectedError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = "ReservationRejectedError";
+    }
+}
+
+// The server's rule for the name and the plate, which go into the confirmation
+// email: nothing that reads as a link or an address. Checked in the form too,
+// with the same texts.
+function looksLikeLink(value: string): boolean {
+    const lower = value.toLowerCase();
+    return ["/", ":", "@", "www."].some((part) => lower.includes(part)) || /\.\p{L}{2,}/u.test(value);
+}
+
+export function customerNameError(name: string): string | null {
+    return looksLikeLink(name)
+        ? "Ime ne sme da sadrži „/“, „:“, „@“, „www.“ ni tačku iza koje odmah slede slova (kao u „sajt.com“). Posle tačke ostavite razmak."
+        : null;
+}
+
+export function plateNumberError(plate: string): string | null {
+    return looksLikeLink(plate.trim().toUpperCase())
+        ? "Tablica ne sme da sadrži „/“, „:“, „@“, „www.“ ni tačku iza koje odmah slede slova. Unesite samo registarsku oznaku."
+        : null;
+}
+
 export async function createReservation(payload: CreateReservationPayload): Promise<ReservationResult> {
     const res = await fetch(`${API_URL}/reservations`, {
         method: "POST",
@@ -100,6 +136,10 @@ export async function createReservation(payload: CreateReservationPayload): Prom
 
     if (res.status === 409) throw new ReservationConflictError();
     if (res.status === 429) throw new ReservationRateLimitError();
+    if (res.status === 400) {
+        const body = await res.json().catch(() => null);
+        if (typeof body?.error === "string" && body.error) throw new ReservationRejectedError(body.error);
+    }
     if (!res.ok) throw new Error("Failed to create reservation");
     return res.json();
 }

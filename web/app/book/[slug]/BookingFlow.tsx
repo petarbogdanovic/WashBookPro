@@ -2,6 +2,8 @@
 
 import { useEffect, useReducer } from "react";
 import { bookingReducer, initialBookingState } from "./bookingReducer";
+import { useTenant } from "@/lib/useTenant";
+import { WashHeader } from "./WashHeader";
 import { useServices } from "./useServices";
 import { useAvailability } from "./useAvailability";
 import { useCustomerPrefill } from "./useCustomerPrefill";
@@ -24,6 +26,8 @@ interface Props {
 export default function BookingFlow({ slug }: Props) {
     const [state, dispatch] = useReducer(bookingReducer, initialBookingState);
     const { services, loading, error } = useServices(slug);
+    // Without it the booking still works; only the header of the wash is missing.
+    const { tenant } = useTenant(slug);
     const {
         slots: availabilitySlots,
         loading: availabilityLoading,
@@ -43,8 +47,14 @@ export default function BookingFlow({ slug }: Props) {
 
     return (
         <div className="min-h-screen bg-[var(--wb-bg)]">
+            {tenant && (
+                <div className="max-w-5xl mx-auto px-4 pt-4 lg:px-8 lg:pt-8">
+                    <WashHeader slug={slug} tenant={tenant} />
+                </div>
+            )}
+
             {/* Desktop: two columns, sticky summary, numbered progress */}
-            <div className="hidden lg:block max-w-5xl mx-auto px-8 py-12">
+            <div className="hidden lg:block max-w-5xl mx-auto px-8 py-8">
                 <div className="mb-10">
                     <BookingProgressBar current={state.step} />
                 </div>
@@ -65,9 +75,10 @@ export default function BookingFlow({ slug }: Props) {
                                 slots={availabilitySlots}
                                 loading={availabilityLoading}
                                 error={availabilityError}
+                                openingHours={tenant?.openingHours}
                             />
                         ) : state.step === 3 ? (
-                            <CustomerDetailsStep state={state} dispatch={dispatch} />
+                            <CustomerDetailsStep slug={slug} state={state} dispatch={dispatch} />
                         ) : (
                             <ConfirmationStep slug={slug} state={state} dispatch={dispatch} />
                         )}
@@ -77,8 +88,8 @@ export default function BookingFlow({ slug }: Props) {
             </div>
 
             {/* Mobile: vertical accordion stepper, no progress circles */}
-            <div className="lg:hidden px-4 py-8">
-                <h1 className="text-xl font-bold text-[var(--wb-fg)] mb-6">Rezervacija</h1>
+            <div className="lg:hidden px-4 py-4">
+                <h2 className="text-lg font-bold text-[var(--wb-fg)] mb-3">Rezervacija</h2>
                 <MobileAccordion
                     slug={slug}
                     services={services}
@@ -87,6 +98,7 @@ export default function BookingFlow({ slug }: Props) {
                     availabilitySlots={availabilitySlots}
                     availabilityLoading={availabilityLoading}
                     availabilityError={availabilityError}
+                    openingHours={tenant?.openingHours}
                     state={state}
                     dispatch={dispatch}
                 />

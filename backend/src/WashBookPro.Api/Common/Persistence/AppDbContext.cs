@@ -2,6 +2,7 @@ using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using WashBookPro.Api.Modules.Auth.Entities;
 using WashBookPro.Api.Modules.Customers.Entities;
+using WashBookPro.Api.Modules.Reports.Entities;
 using WashBookPro.Api.Modules.Tenants.Entities;
 using WashBookPro.Api.Modules.Washes.Entities;
 using WashBookPro.Api.Modules.Workers.Entities;
@@ -19,6 +20,8 @@ public class AppDbContext : DbContext
     }
 
     public DbSet<Tenant> Tenants => Set<Tenant>();
+    public DbSet<TenantOpeningHours> TenantOpeningHours => Set<TenantOpeningHours>();
+    public DbSet<TenantLogo> TenantLogos => Set<TenantLogo>();
     public DbSet<User> Users => Set<User>();
     public DbSet<CustomerAccount> CustomerAccounts => Set<CustomerAccount>();
     public DbSet<Bay> Bays => Set<Bay>();
@@ -27,7 +30,9 @@ public class AppDbContext : DbContext
     public DbSet<Reservation> Reservations => Set<Reservation>();
     public DbSet<Worker> Workers => Set<Worker>();
     public DbSet<Wash> Washes => Set<Wash>();
+    public DbSet<WashExtra> WashExtras => Set<WashExtra>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<CashCount> CashCounts => Set<CashCount>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -56,6 +61,22 @@ public class AppDbContext : DbContext
             // Reservation.PlateNumber: the owner enters it once and sees a typo
             // themselves; a regex would reject more valid entries than it'd catch.
             b.Property(t => t.Phone).HasMaxLength(32);
+            b.Property(t => t.BrandColor).HasMaxLength(7);
+        });
+
+        modelBuilder.Entity<TenantLogo>(b =>
+        {
+            b.HasKey(l => l.TenantId);
+            b.Property(l => l.ContentType).IsRequired().HasMaxLength(32);
+            b.Property(l => l.Version).IsRequired().HasMaxLength(64);
+            b.HasOne<Tenant>().WithOne().HasForeignKey<TenantLogo>(l => l.TenantId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<TenantOpeningHours>(b =>
+        {
+            b.HasKey(h => h.Id);
+            b.HasIndex(h => new { h.TenantId, h.Day }).IsUnique();
+            b.HasOne<Tenant>().WithMany().HasForeignKey(h => h.TenantId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<User>(b =>
@@ -119,6 +140,30 @@ public class AppDbContext : DbContext
             b.HasOne(w => w.StartedBy).WithMany().HasForeignKey(w => w.StartedByWorkerId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(w => w.CompletedBy).WithMany().HasForeignKey(w => w.CompletedByWorkerId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<Worker>().WithMany().HasForeignKey(w => w.VoidedByWorkerId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<WashExtra>(b =>
+        {
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).ValueGeneratedNever();
+            b.Property(e => e.PriceRsd).HasPrecision(10, 2);
+            // A service is on a wash only once: an extra cannot be deleted.
+            b.HasIndex(e => new { e.WashId, e.ServiceId }).IsUnique();
+            b.HasOne<Tenant>().WithMany().HasForeignKey(e => e.TenantId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Wash>().WithMany(w => w.Extras).HasForeignKey(e => e.WashId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(e => e.Service).WithMany().HasForeignKey(e => e.ServiceId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(e => e.AddedBy).WithMany().HasForeignKey(e => e.AddedByWorkerId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<CashCount>(b =>
+        {
+            b.HasKey(c => c.Id);
+            b.Property(c => c.OpeningCashRsd).HasPrecision(10, 2);
+            b.Property(c => c.CountedCashRsd).HasPrecision(10, 2);
+            b.Property(c => c.PosCardRsd).HasPrecision(10, 2);
+            b.Property(c => c.Note).HasMaxLength(CashCount.NoteMaxLength);
+            b.HasIndex(c => new { c.TenantId, c.Date }).IsUnique();
+            b.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<AuditLog>(b =>

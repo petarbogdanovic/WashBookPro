@@ -31,6 +31,10 @@ public sealed record ApiEndpoint(
     Caller[]? NeedsPin = null)
 {
     public string Key => $"{Method} {Route}";
+
+    // The route with real values in its placeholders. The date is a past one, so a
+    // cash count can be saved for it.
+    public string PathFor(Guid id) => Route.Replace("{id}", id.ToString()).Replace("{date}", "2020-01-15");
 }
 
 // Adding an endpoint to the API fails RolesTests until it gets a row here.
@@ -55,6 +59,7 @@ public static class EndpointTable
         new("GET", "/services", Public),
         new("GET", "/tenants", Public),
         new("GET", "/tenants/by-slug/{slug}", Public),
+        new("GET", "/tenants/by-slug/{slug}/logo", Public),
         new("POST", "/reservations", Public),
         new("POST", "/auth/login", Public),
         new("POST", "/auth/refresh", Public),
@@ -103,6 +108,25 @@ public static class EndpointTable
         new("PATCH", "/services/{id}", OwnerOnly, Resource.Service, Body: _ => new { name = "Taken", priceRsd = 1 }),
         new("DELETE", "/services/{id}", OwnerOnly, Resource.Service),
 
+        // ---- opening hours ----------------------------------------------------------
+        new("GET", "/tenant/opening-hours", OwnerOnly),
+        new("PUT", "/tenant/opening-hours", OwnerOnly, Body: _ => Enumerable.Range(1, 7)
+            .Select(day => new { day, opensAt = "09:00", closesAt = "17:00" })
+            .ToArray()),
+
+        // ---- wash settings and logo -------------------------------------------------
+        new("GET", "/tenant/settings", OwnerOnly),
+        new("PUT", "/tenant/settings", OwnerOnly,
+            Body: _ => new { name = "Taken", address = "Nova 1", phone = "018 1", brandColor = "#112233" }),
+        new("PUT", "/tenant/logo", OwnerOnly, Body: _ => TestImages.Content(TestImages.Png(), "image/png")),
+        new("DELETE", "/tenant/logo", OwnerOnly),
+
+        // ---- daily report, cash count and audit ---------------------------------------
+        new("GET", "/reports/daily", OwnerOnly, Query: Date),
+        new("PUT", "/reports/daily/{date}/cash", OwnerOnly,
+            Body: _ => new { openingCashRsd = 5000, countedCashRsd = 6000 }),
+        new("GET", "/audit", OwnerOnly, Query: Date),
+
         // ---- workers and the terminal -----------------------------------------------
         new("GET", "/workers", OwnerOnly),
         new("POST", "/workers", OwnerOnly, Body: _ => new { name = "Intruder", pin = "1234" }),
@@ -122,6 +146,8 @@ public static class EndpointTable
         }),
         new("POST", "/washes/{id}/complete", Staff, Resource.Wash, NeedsPin: [Caller.Worker, Caller.Owner],
             Body: _ => new { paymentMethod = 0, priceRsd = 1000 }),
+        new("POST", "/washes/{id}/extras", Staff, Resource.Wash, NeedsPin: [Caller.Worker, Caller.Owner],
+            Body: t => new { id = Guid.NewGuid(), serviceId = t.Service }),
         new("PATCH", "/washes/{id}", Staff, Resource.Wash, NeedsPin: [Caller.Worker],
             Body: _ => new { paymentMethod = 1, priceRsd = 1, reason = "Intrusion" }),
         // [Authorize] admits any staff; the controller admits the owner's account only.
