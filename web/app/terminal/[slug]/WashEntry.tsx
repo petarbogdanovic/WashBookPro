@@ -10,6 +10,7 @@ import {
   type Wash,
 } from "@/lib/terminal-api";
 import { formatTimeSr } from "@/lib/date-format";
+import { formatRsd } from "./money";
 import { findPending, removePending, savePending, type PendingItem } from "./pending";
 import { normalizePlate, plateError } from "./plate";
 import { useEntryData } from "./useEntryData";
@@ -54,7 +55,13 @@ export default function WashEntry({ slug, reservation, resumed, today, onId, onC
 
   const services = data?.services ?? [];
   const bays = data?.bays ?? [];
-  const serviceId = services.some((s) => s.id === serviceChoice) ? serviceChoice : "";
+  // A wash from a reservation has its service: the worker only sees it.
+  const reserved = reservationId !== null;
+  const serviceId = reserved || services.some((s) => s.id === serviceChoice) ? serviceChoice : "";
+  const active = services.find((s) => s.id === serviceId);
+  const serviceName = active?.name ?? (reserved ? (reservation?.service.name ?? resumed?.serviceName) : undefined);
+  const servicePrice =
+    active?.priceRsd ?? (reservation?.service.id === serviceId ? reservation.service.priceRsd : undefined);
   const bayId = bays.some((b) => b.id === bayChoice) ? bayChoice : bays.length === 1 ? bays[0].id : "";
   const requestKey = JSON.stringify([normalizePlate(plate), serviceId, bayId]);
   const liveError = plateError(plate, reservation !== null && plate !== "");
@@ -74,7 +81,7 @@ export default function WashEntry({ slug, reservation, resumed, today, onId, onC
     reservationId,
     plate: plate.trim(),
     serviceId: serviceId || serviceChoice,
-    serviceName: services.find((s) => s.id === serviceId)?.name ?? resumed?.serviceName ?? "",
+    serviceName: serviceName ?? resumed?.serviceName ?? "",
     bayId: bayId || bayChoice,
     bayName: bays.find((b) => b.id === bayId)?.name ?? resumed?.bayName ?? "",
     paymentMethod: null,
@@ -209,7 +216,15 @@ export default function WashEntry({ slug, reservation, resumed, today, onId, onC
 
               <div role="group" aria-label="Usluga">
                 <p className={eyebrow}>Usluga</p>
-                {services.length === 0 ? (
+                {reserved ? (
+                  <p
+                    data-testid="reserved-service"
+                    className={`${panel} flex flex-wrap items-baseline justify-between gap-x-4`}
+                  >
+                    <span className="text-2xl font-semibold break-words">{serviceName}</span>
+                    {servicePrice !== undefined && <span className="font-mono text-xl">{formatRsd(servicePrice)}</span>}
+                  </p>
+                ) : services.length === 0 ? (
                   <p className="text-lg text-[var(--wb-muted)]">Nema aktivnih usluga.</p>
                 ) : (
                   <div className="grid grid-cols-2 gap-3">

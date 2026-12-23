@@ -14,13 +14,14 @@ import {
 } from "@/lib/terminal-api";
 import { signOut } from "@/lib/auth";
 import { belgradeDateString, formatDateSr, formatTimeSr } from "@/lib/date-format";
+import AddExtraPanel, { type AddTarget } from "./AddExtraPanel";
 import CalendarDialog from "./CalendarDialog";
 import CancelDialog from "./CancelDialog";
 import ChargePanel, { type ChargeKind, type ChargeTarget } from "./ChargePanel";
 import ReservationCard, { type DayMode } from "./ReservationCard";
 import NewReservationDialog from "./NewReservationDialog";
 import PendingBar from "./PendingBar";
-import { findPending, pendingKey, removePending, type PendingItem } from "./pending";
+import { findPending, pendingKey, removePending, type PendingExtra, type PendingItem } from "./pending";
 import TerminalHeader from "./TerminalHeader";
 import WashCard from "./WashCard";
 import WashEntry from "./WashEntry";
@@ -52,6 +53,8 @@ export default function TerminalView({ slug }: Props) {
   } | null>(null);
   const [entryId, setEntryId] = useState<string | null>(null);
   const [charge, setCharge] = useState<ChargeTarget | null>(null);
+  const [adding, setAdding] = useState<AddTarget | null>(null);
+  const [addKey, setAddKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ title: string; plate: string; lines: string[] } | null>(null);
   // A repeat answered with something unexpected; stays until closed.
   const [warning, setWarning] = useState<{ message: string; plate: string } | null>(null);
@@ -68,7 +71,13 @@ export default function TerminalView({ slug }: Props) {
     today,
     date,
     washes,
-    openKey: charge ? `${charge.kind}:${charge.washId}` : entry && entryId ? `start:${entryId}` : null,
+    openKey: charge
+      ? `${charge.kind}:${charge.washId}`
+      : adding
+        ? addKey
+        : entry && entryId
+          ? `start:${entryId}`
+          : null,
   });
 
   const mode: DayMode = !date || !today || date === today ? "today" : date < today ? "past" : "future";
@@ -138,15 +147,45 @@ export default function TerminalView({ slug }: Props) {
     });
   }
 
+  function openAdd(washId: string, resumed: PendingItem | null) {
+    setNotice(null);
+    setAddKey(resumed ? pendingKey(resumed) : null);
+    setAdding({ washId, wash: washes?.find((w) => w.id === washId) ?? null, resumed });
+  }
+
   function openPending(item: PendingItem) {
+    if (item.kind === "extra") return openAdd(item.washId, item);
     if (item.kind !== "start") return openCharge(item.kind, item.washId);
     openEntry(items?.find((r) => r.id === item.reservationId) ?? null, item);
   }
 
-  function charged(kind: ChargeKind, wash: Wash, confirmedBy: TerminalWorker) {
+  // A repeat is answered with the wash as it is now.
+  function extraSent(wash: Wash, extra: PendingExtra, confirmedBy: TerminalWorker) {
+    setAdding(null);
+    const plate = wash.plateNumber;
+    const added = wash.extras?.find((x) => x.id === extra.id);
+    if (wash.status === 2) {
+      setWarning({ message: "Pranje je stornirano, unesite novo.", plate });
+    } else if (!added) {
+      setWarning({ message: `Usluga ${extra.name} nije upisana. Proverite karticu.`, plate });
+    } else if (added.addedBy.id !== confirmedBy.id) {
+      setWarning({ message: `Ova usluga je već zapisana na ime ${added.addedBy.name}.`, plate });
+    } else {
+      setNotice({
+        title: "Usluga je dodata",
+        plate,
+        lines: [`+ ${added.service.name} ${formatRsd(added.priceRsd)}`, `Dodato: ${added.addedBy.name}`],
+      });
+    }
+    reload();
+  }
+
+  function charged(kind: ChargeKind, wash: Wash, confirmedBy: TerminalWorker, missing: string[]) {
     setCharge(null);
     const by = wash.completedBy;
-    if (kind === "finish" && by && by.id !== confirmedBy.id) {
+    if (missing.length > 0) {
+      setWarning({ message: `Nije upisano: ${missing.join(", ")}. Proverite karticu.`, plate: wash.plateNumber });
+    } else if (kind === "finish" && by && by.id !== confirmedBy.id) {
       setWarning({ message: `Ova naplata je već zapisana na ime ${by.name}.`, plate: wash.plateNumber });
     } else {
       setNotice({
@@ -215,6 +254,9 @@ export default function TerminalView({ slug }: Props) {
   const dropped = open.filter((r) => r.status === 4 || r.status === 5);
   const voided = washes?.filter((w) => w.status === 2) ?? [];
 
+  // For the warning that added services run into the next reservation.
+  const bookings = date === today ? open.filter((r) => r.status === 0 || r.status === 1) : [];
+
   function washCard(w: Wash) {
     const customer = items?.find((r) => r.id === w.reservationId)?.customer.name;
     // Past days are read-only; a correction is only for money taken today.
@@ -228,6 +270,7 @@ export default function TerminalView({ slug }: Props) {
         date={date!}
         customerName={customer}
         onFinish={finish ? () => openCharge("finish", w.id) : undefined}
+        onAdd={finish ? () => openAdd(w.id, null) : undefined}
         onCorrect={correct ? () => openCharge("correct", w.id) : undefined}
       />
     );
@@ -430,17 +473,36 @@ export default function TerminalView({ slug }: Props) {
         />
       )}
 
+      {adding && today && (
+        <AddExtraPanel
+          {...adding}
+          current={washes?.find((w) => w.id === adding.washId) ?? null}
+          slug={slug}
+          today={today}
+          bookings={bookings}
+          onKey={setAddKey}
+          onRefresh={reload}
+          onClose={() => {
+            setAdding(null);
+            reload();
+          }}
+          onSent={extraSent}
+        />
+      )}
+
       {charge && today && (
         <ChargePanel
           {...charge}
           current={washes?.find((w) => w.id === charge.washId) ?? null}
           slug={slug}
           today={today}
+          bookings={bookings}
+          onRefresh={reload}
           onClose={() => {
             setCharge(null);
             reload();
           }}
-          onSent={(wash, confirmedBy) => charged(charge.kind, wash, confirmedBy)}
+          onSent={(wash, confirmedBy, missing) => charged(charge.kind, wash, confirmedBy, missing)}
         />
       )}
 

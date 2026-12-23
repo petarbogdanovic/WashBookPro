@@ -22,6 +22,8 @@ Format: datum, ideja u jednoj rečenici, zašto bi bila korisna.
   telefoniranja i manje nedolazaka.
 - **2026-12-22, raniji prag za zajedničku platformu:** Petar predlaže 6–7 perionica umesto
   20–30 iz plana (ADR-029). Odluka se donosi tek kad ih bude 6; do tada važi plan.
+- **2026-12-23, neradni datumi:** vlasnik označi pojedinačan datum (praznik, godišnji) kao zatvoren.
+  U A3 postoji samo radno vreme po danima u nedelji, pa se za praznik dan privremeno zatvara.
 
 ## Pregledi
 

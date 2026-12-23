@@ -2,6 +2,7 @@
 
 import type { Wash } from "@/lib/terminal-api";
 import { belgradeDateString, belgradeNoon, formatDateSr, formatTimeSr } from "@/lib/date-format";
+import ExtraLines from "./ExtraLines";
 import { formatRsd, PAYMENT } from "./money";
 
 interface Props {
@@ -11,11 +12,13 @@ interface Props {
   customerName?: string;
   // Given only when the action is allowed.
   onFinish?: () => void;
+  onAdd?: () => void;
   onCorrect?: () => void;
 }
 
-export default function WashCard({ wash: w, date, customerName, onFinish, onCorrect }: Props) {
+export default function WashCard({ wash: w, date, customerName, onFinish, onAdd, onCorrect }: Props) {
   const voided = w.status === 2;
+  const extras = w.extras ?? [];
   // A time, with its date when that is not the day being viewed.
   const when = (iso: string) => {
     const day = belgradeDateString(new Date(iso));
@@ -38,6 +41,10 @@ export default function WashCard({ wash: w, date, customerName, onFinish, onCorr
 
       {customerName && <p className="mt-1 text-xl font-semibold break-words">{customerName}</p>}
       <p className="text-lg">{w.service.name}</p>
+      <ExtraLines extras={extras} />
+      {w.status === 0 && extras.length > 0 && (
+        <p className="text-lg font-semibold">Ukupno: {formatRsd(w.listPriceRsd)}</p>
+      )}
       <p className="text-[var(--wb-muted)]">
         {w.bay.name}
         {w.status !== 1 && ` · Početak ${when(w.startedAt)}`}
@@ -67,6 +74,15 @@ export default function WashCard({ wash: w, date, customerName, onFinish, onCorr
           className="mt-4 min-h-16 w-full rounded-xl bg-[var(--wb-accent)] px-3 text-lg font-semibold text-[var(--wb-on-accent)]"
         >
           Gotovo i naplaćeno
+        </button>
+      )}
+      {onAdd && (
+        <button
+          type="button"
+          onClick={onAdd}
+          className="mt-3 min-h-16 w-full rounded-xl border-2 border-[var(--wb-border-strong)] px-3 text-lg font-semibold"
+        >
+          + Dodaj uslugu
         </button>
       )}
       {onCorrect && (

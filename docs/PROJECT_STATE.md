@@ -458,7 +458,7 @@ MinIO se uvodi kad bude više slika.
 | Gate | Zadatak | Agent | Gate komanda | Stanje |
 |---|---|---|---|---|
 | 1 | Usluga iz rezervacije se ne menja; dodavanje usluga na pranje, API. | backend-dev | `dotnet test --filter "FullyQualifiedName~WashExtra"` i pravi HTTP zahtevi | ✅ |
-| 2 | Isto na terminalu: usluga samo za čitanje, „+ Dodaj uslugu“, upozorenje na sledeću rezervaciju. | frontend-dev | `playwright test wash-extra wash-start wash-finish` | |
+| 2 | Isto na terminalu: usluga samo za čitanje, „+ Dodaj uslugu“, upozorenje na sledeću rezervaciju. | frontend-dev | `playwright test wash-extra wash-start wash-finish` | ✅ |
 | 3 | Radno vreme po danima i neradni dan; pranje u toku zauzima boks za online termine; B5, S4. | backend-dev | `dotnet test --filter "FullyQualifiedName~Availability\|FullyQualifiedName~OpeningHours"` | |
 | 4 | Dnevni presek iz `Wash`, stanje kase i POS zbir, pregled audit loga, API. | backend-dev | `dotnet test --filter "FullyQualifiedName~DailyReport\|FullyQualifiedName~CashCount"` | |
 | 5 | Dashboard: pregled dana, kasa i razlike, audit log, storno (vlasnik), nalaz B. | frontend-dev | `playwright test owner-day` | |
@@ -476,6 +476,14 @@ MinIO se uvodi kad bude više slika.
   - Izmenjeni postojeći testovi, nijedna provera nije oslabljena: `extras` u tačnom spisku polja;
     priprema koristi rezervisanu uslugu; testovi izolacije i uloga pokrivaju novu tabelu i endpoint.
   - Reviewer: `ODOBRENO`. Pravilo „samo jednom“ dodato je posle primedbe `design-reviewer`-a.
+- **Gate 2 ✅ (2026-12-23):** na terminalu se usluga iz rezervacije samo vidi. „+ Dodaj uslugu“ postoji na
+  kartici u toku (7 dodira) i u naplati (jedan PIN za sve). Upozorenje kad pranje prelazi u sledeću
+  rezervaciju na boksu. Kad radnik pošalje naplatu, iznos se menja samo njegovim dodirom.
+  - Hook: `PASS` (`tsc`). Playwright, svi testovi sa novim backendom: 156/156.
+  - Izmenjen postojeći test: `wash-start.spec.ts` (usluga samo za čitanje, novo dugme na kartici).
+  - Reviewer: dva važna nalaza (iznos sačuvane naplate se menjao sam) i pet sitnih, ispravljeno u tri
+    kruga, zatim `ODOBRENO`. `design-reviewer`: jedna sitna primedba, ispravljena.
+  - Napomena: polje za razlog se otvara na tačan tekst „Unesite razlog niže cene.“ iz API-ja.
 
 ## Predlozi zadataka za naredne sprintove
 

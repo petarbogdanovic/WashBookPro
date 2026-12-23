@@ -1,21 +1,34 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   completeWash,
   correctWash,
   type PaymentMethod,
+  type TerminalReservation,
   type TerminalWorker,
   type Wash,
 } from "@/lib/terminal-api";
 import { belgradeDateString, belgradeNoon, formatDateSr, formatTimeSr } from "@/lib/date-format";
+import ExtraLines from "./ExtraLines";
 import { formatPriceText, formatRsd, PAYMENT } from "./money";
-import { findPending, removePending, savePending, type PendingItem } from "./pending";
+import { nextBookingWarning } from "./nextBooking";
+import {
+  extraKey,
+  findPending,
+  removePending,
+  savePending,
+  unsentExtras,
+  type PendingExtra,
+  type PendingItem,
+} from "./pending";
 import PriceKeypad from "./PriceKeypad";
+import PriceList, { TAKEN } from "./PriceList";
 import { useEntryData } from "./useEntryData";
 import { usePinSubmit } from "./usePinSubmit";
+import { newWashId } from "./washId";
 import WorkerStep from "./WorkerStep";
 
 export type ChargeKind = "finish" | "correct";
@@ -33,20 +46,29 @@ interface Props extends ChargeTarget {
   // The wash as the day list has it now; `wash` is as it was when opened.
   current: Wash | null;
   today: string;
+  bookings: TerminalReservation[];
+  // Loads the day again, after the server refused what was sent.
+  onRefresh: () => void;
   onClose: () => void;
-  onSent: (wash: Wash, confirmedBy: TerminalWorker) => void;
+  // `missing`: added services that the answer does not have.
+  onSent: (wash: Wash, confirmedBy: TerminalWorker, missing: string[]) => void;
 }
 
 const eyebrow = "mb-2 block font-mono text-base font-semibold uppercase tracking-widest text-[var(--wb-muted)]";
+// The server's words; it may ask for a reason the local prices do not call for.
+const REASON_REQUIRED = "Unesite razlog niže cene.";
+const TAKEN_ELSEWHERE = `${TAKEN} Zatvorite i otvorite naplatu iz današnjeg prikaza.`;
 const toText = (amount: number) => String(amount).replace(".", ",");
+const sum = (base: number, extras: PendingExtra[]) =>
+  Math.round(extras.reduce((total, x) => total + x.priceRsd, base) * 100) / 100;
 
-export default function ChargePanel({ slug, today, kind, washId, wash, current, resumed, onClose, onSent }: Props) {
+export default function ChargePanel({ slug, today, kind, washId, wash, current, resumed, bookings, onRefresh, onClose, onSent }: Props) {
   const { data, failed, reload } = useEntryData(slug);
   const correcting = kind === "correct";
   // Fixed when the panel opens: polling must not change what the worker sees.
   const [shown] = useState(() => ({
     plate: wash?.plateNumber ?? resumed?.plate ?? "",
-    serviceId: resumed?.serviceId ?? "",
+    serviceId: wash?.service.id ?? resumed?.serviceId ?? "",
     serviceName: wash?.service.name ?? resumed?.serviceName ?? "",
     bayId: wash?.bay.id ?? resumed?.bayId ?? "",
     bayName: wash?.bay.name ?? resumed?.bayName ?? "",
@@ -56,34 +78,91 @@ export default function ChargePanel({ slug, today, kind, washId, wash, current, 
     startedBy: wash?.startedBy.name ?? null,
     oldPriceRsd: wash?.priceRsd ?? resumed?.oldPriceRsd ?? null,
     oldPaymentMethod: wash?.paymentMethod ?? resumed?.oldPaymentMethod ?? null,
+    extras: wash?.extras ?? [],
   }));
   // Nothing is preselected for a finish; a correction starts from what was charged.
   const [method, setMethod] = useState<PaymentMethod | null>(
     () => resumed?.paymentMethod ?? (correcting ? shown.oldPaymentMethod : null),
   );
-  const [price, setPrice] = useState(
-    () => resumed?.price ?? toText((correcting ? shown.oldPriceRsd : null) ?? shown.listPriceRsd),
+  // Services added here, or waiting to be sent: they go with the charge. A saved
+  // charge keeps exactly its own choice.
+  const [picked, setExtras] = useState<PendingExtra[]>(() => {
+    if (correcting) return [];
+    const chosen = resumed ? (resumed.extras ?? []) : unsentExtras(slug, washId);
+    return chosen.filter((x) => !shown.extras.some((s) => s.id === x.id));
+  });
+  // Not on the server yet, so they cost what the price list says now.
+  const extras = picked.map((x) => ({
+    ...x,
+    priceRsd: data?.services.find((s) => s.id === x.serviceId)?.priceRsd ?? x.priceRsd,
+  }));
+  // What the server has on the wash, as far as the total here counts it.
+  const [server, setServer] = useState(() => ({ extras: shown.extras, listPriceRsd: shown.listPriceRsd }));
+  // Picks taken out because the wash has that service already.
+  const [dropped, setDropped] = useState<string[]>([]);
+  const latest = !correcting && current?.status === 0 ? current : null;
+  const onServer = latest ? (latest.extras ?? []) : server.extras;
+  const clash = picked.filter(
+    (x) => x.serviceId === shown.serviceId || onServer.some((s) => s.service.id === x.serviceId && s.id !== x.id),
   );
+  if (clash.length > 0) {
+    if (latest) setServer({ extras: onServer, listPriceRsd: latest.listPriceRsd });
+    setExtras(picked.filter((x) => !clash.includes(x) && !onServer.some((s) => s.id === x.id)));
+    setDropped((names) => [...names, ...clash.map((x) => x.name)]);
+  }
+  const listTotal = sum(server.listPriceRsd, extras);
+  // The amount on screen. It is taken from the price list as soon as that is
+  // there and then changes only by the worker's tap, never by a refresh.
+  const [typed, setPrice] = useState<string | null>(() => {
+    if (correcting) return resumed?.price ?? toText(shown.oldPriceRsd ?? shown.listPriceRsd);
+    return resumed?.price ?? null;
+  });
+  if (typed === null && data && clash.length === 0) setPrice(toText(listTotal));
+  const [source, setSource] = useState<"list" | "saved" | "hand">(!correcting && resumed ? "saved" : "list");
+  const price = typed ?? toText(listTotal);
+  const [listChanged, setListChanged] = useState(false);
+  const [reasonAsked, setReasonAsked] = useState(false);
+  // A pick was refused and the wash is not on the shown day, so it cannot be dropped.
+  const [refusedTaken, setRefusedTaken] = useState(false);
+  const blocked = refusedTaken && current === null;
+  // Only what the worker changes is written to the saved item, not opening it.
+  const touched = useRef(false);
   const [reason, setReason] = useState(resumed?.reason ?? "");
-  const [keypad, setKeypad] = useState(false);
+  // What takes the place of the worker circles.
+  const [side, setSide] = useState<"keypad" | "list" | null>(null);
+  const keypad = side === "keypad";
 
   const amount = price === "" ? null : Number(price.replace(",", "."));
-  const lower = amount !== null && amount < shown.listPriceRsd;
-  const needsReason = correcting || lower;
+  const lower = amount !== null && amount < listTotal;
+  const needsReason = correcting || lower || reasonAsked;
   const changed = method !== shown.oldPaymentMethod || amount !== shown.oldPriceRsd;
-  const requestKey = JSON.stringify([method, amount, needsReason ? reason.trim() : null]);
+  const requestKey = JSON.stringify([method, amount, needsReason ? reason.trim() : null, extras.map((x) => x.id)]);
 
   // Someone else changed it since this panel was opened. Sending would overwrite
-  // that, unless the server already has exactly what is entered here.
+  // that, unless the server already has exactly what is entered here. For a
+  // finish: a service was added that the total here does not have.
   const stale =
-    correcting &&
     current !== null &&
-    (current.status !== 1 ||
-      current.priceRsd !== shown.oldPriceRsd ||
-      current.paymentMethod !== shown.oldPaymentMethod) &&
-    !(current.status === 1 && current.priceRsd === amount && current.paymentMethod === method);
+    (correcting
+      ? (current.status !== 1 ||
+        current.priceRsd !== shown.oldPriceRsd ||
+        current.paymentMethod !== shown.oldPaymentMethod) &&
+        !(current.status === 1 && current.priceRsd === amount && current.paymentMethod === method)
+      : current.status === 0 &&
+        (current.extras ?? []).some((x) => ![...server.extras, ...picked].some((known) => known.id === x.id)));
+
+  // Waiting to be sent but not part of this charge, e.g. added from the card later.
+  const unsent = correcting
+    ? []
+    : unsentExtras(slug, washId).filter(
+        (x) =>
+          !picked.some((p) => p.id === x.id || p.serviceId === x.serviceId) &&
+          x.serviceId !== shown.serviceId &&
+          !onServer.some((s) => s.id === x.id || s.service.id === x.serviceId),
+      );
 
   function missing(): string | null {
+    if (blocked) return TAKEN_ELSEWHERE;
     if (stale) return "Pranje je u međuvremenu promenjeno.";
     if (method === null) return "Izaberite način plaćanja.";
     if (amount === null) return "Unesite cenu.";
@@ -104,19 +183,20 @@ export default function ChargePanel({ slug, today, kind, washId, wash, current, 
     paymentMethod: method,
     price,
     reason,
-    listPriceRsd: shown.listPriceRsd,
+    listPriceRsd: server.listPriceRsd,
     startedAt: shown.startedAt,
     oldPriceRsd: shown.oldPriceRsd,
     oldPaymentMethod: shown.oldPaymentMethod,
     savedAt: new Date().toISOString(),
     // A voided wash is listed on the day it started.
     days: shown.startedAt ? [today, belgradeDateString(new Date(shown.startedAt))] : [today],
+    ...(extras.length > 0 && { extras }),
   });
 
   // Once saved, later changes are saved too.
   useEffect(() => {
-    if (findPending(slug, `${kind}:${washId}`)) savePending(slug, item());
-  }, [method, price, reason]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (touched.current && findPending(slug, `${kind}:${washId}`)) savePending(slug, item());
+  }, [method, typed, reason, picked]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const flow = usePinSubmit({
     requestKey,
@@ -127,15 +207,68 @@ export default function ChargePanel({ slug, today, kind, washId, wash, current, 
       const charge = { paymentMethod: method!, priceRsd: amount! };
       return correcting
         ? correctWash(washId, { ...charge, reason: reason.trim() }, token)
-        : completeWash(washId, { ...charge, priceReason: lower ? reason.trim() : null }, token);
+        : completeWash(
+            washId,
+            {
+              ...charge,
+              priceReason: needsReason ? reason.trim() : null,
+              ...(extras.length > 0 && { extras: extras.map(({ id, serviceId }) => ({ id, serviceId })) }),
+            },
+            token,
+          );
     },
     onAttempt: () => savePending(slug, item()),
+    onRefused: (status, _unanswered, message) => {
+      if (correcting) return;
+      if (status === 400 && message === REASON_REQUIRED) setReasonAsked(true);
+      if (status === 409 && message === TAKEN) setRefusedTaken(true);
+      // The prices or the wash are not what this tablet has.
+      if (status === 400 || status === 409) {
+        reload();
+        onRefresh();
+      }
+    },
     onSent: (sent, confirmedBy) => {
       removePending(slug, `${kind}:${washId}`);
-      onSent(sent, confirmedBy);
+      const recorded = new Set(sent.extras?.map((x) => x.id));
+      for (const x of extras) if (recorded.has(x.id)) removePending(slug, extraKey(washId, x.id));
+      onSent(sent, confirmedBy, extras.filter((x) => !recorded.has(x.id)).map((x) => x.name));
     },
   });
   const { busy } = flow;
+
+  // The total changed under the worker: back to the circles, so it is seen first.
+  useEffect(() => {
+    if (dropped.length > 0) flow.toCircles();
+  }, [dropped]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The worker's own change of the price or the services.
+  function changePrice(next: string | null, from: "list" | "hand") {
+    touched.current = true;
+    setPrice(next);
+    setSource(from);
+    setReasonAsked(false);
+  }
+
+  function changeExtras(next: PendingExtra[]) {
+    touched.current = true;
+    setReasonAsked(false);
+    // The amount goes with the services only if it is the list total now.
+    if (source !== "hand" && amount === listTotal) changePrice(null, "list");
+    setExtras(next);
+    setListChanged(true);
+    flow.edited();
+  }
+
+  const warning =
+    data && extras.length > 0
+      ? nextBookingWarning(
+          shown,
+          [shown.serviceId, ...server.extras.map((x) => x.service.id), ...extras.map((x) => x.serviceId)],
+          data.services,
+          bookings,
+        )
+      : null;
 
   const startedOn = shown.startedAt && belgradeDateString(new Date(shown.startedAt));
   const since =
@@ -172,14 +305,63 @@ export default function ChargePanel({ slug, today, kind, washId, wash, current, 
         <div className="grid grid-cols-1 items-start gap-4 p-4 min-[1000px]:grid-cols-[minmax(0,1fr)_420px]">
           <fieldset disabled={busy} className="min-w-0 space-y-3">
             <div className="rounded-2xl border border-[var(--wb-border)] bg-[var(--wb-surface)] px-4 py-3">
-              <p className="font-mono text-4xl font-semibold break-all">{shown.plate}</p>
-              <p className="text-lg break-words">
-                {shown.serviceName} · {shown.bayName}
-              </p>
-              <p className="text-[var(--wb-muted)]">
-                {since && `Početak: ${shown.startedBy ? `${shown.startedBy}, ` : ""}${since}`}
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-mono text-4xl font-semibold break-all">{shown.plate}</p>
+                  <p className="text-lg break-words">
+                    {shown.serviceName} · {shown.bayName}
+                  </p>
+                  <p className="text-[var(--wb-muted)]">
+                    {since && `Početak: ${shown.startedBy ? `${shown.startedBy}, ` : ""}${since}`}
+                  </p>
+                </div>
+                {!correcting && (
+                  <button
+                    type="button"
+                    aria-expanded={side === "list"}
+                    onClick={() => {
+                      flow.toCircles();
+                      setSide("list");
+                    }}
+                    className="min-h-16 rounded-xl border-2 border-[var(--wb-border-strong)] px-5 text-lg font-semibold"
+                  >
+                    + Dodaj uslugu
+                  </button>
+                )}
+              </div>
+              <ExtraLines extras={server.extras} />
+              {extras.length > 0 && (
+                <ul aria-label="Dodate usluge" className="mt-2 space-y-2">
+                  {extras.map((x) => (
+                    <li key={x.id} className="flex items-center gap-3">
+                      <span className="min-w-0 flex-1 text-lg font-semibold break-words">
+                        + {x.name} <span className="font-mono whitespace-nowrap">{formatRsd(x.priceRsd)}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => changeExtras(extras.filter((other) => other.id !== x.id))}
+                        aria-label={`Ukloni uslugu: ${x.name}`}
+                        className="flex size-16 shrink-0 items-center justify-center rounded-xl border border-[var(--wb-border-strong)]"
+                      >
+                        <X className="size-7" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {warning && <p className="mt-2 text-[var(--wb-warning)]">{warning}</p>}
             </div>
+
+            {dropped.length > 0 && (
+              <p className="rounded-xl border-2 border-[var(--wb-warning)] bg-[var(--wb-surface)] px-4 py-2 text-lg font-semibold">
+                Već na pranju, uklonjeno iz izbora: {dropped.join(", ")}. Po cenovniku sada: {formatRsd(listTotal)}.
+              </p>
+            )}
+            {unsent.length > 0 && (
+              <p className="rounded-xl border-2 border-[var(--wb-warning)] bg-[var(--wb-surface)] px-4 py-2 text-lg font-semibold">
+                Nije poslato i nije u ovoj naplati: {unsent.map((x) => x.name).join(", ")}
+              </p>
+            )}
 
             <div role="group" aria-label="Način plaćanja" className="grid grid-cols-2 gap-3">
               {PAYMENT.map((label, value) => (
@@ -188,6 +370,7 @@ export default function ChargePanel({ slug, today, kind, washId, wash, current, 
                   type="button"
                   aria-pressed={method === value}
                   onClick={() => {
+                    touched.current = true;
                     setMethod(value as PaymentMethod);
                     flow.edited();
                   }}
@@ -207,7 +390,7 @@ export default function ChargePanel({ slug, today, kind, washId, wash, current, 
               aria-expanded={keypad}
               onClick={() => {
                 flow.toCircles();
-                setKeypad(true);
+                setSide("keypad");
               }}
               className="flex min-h-20 w-full flex-wrap items-center justify-between gap-x-4 rounded-xl border-2 border-[var(--wb-border-strong)] bg-[var(--wb-surface)] px-4 text-left"
             >
@@ -218,7 +401,30 @@ export default function ChargePanel({ slug, today, kind, washId, wash, current, 
               <span className="text-lg font-semibold text-[var(--wb-accent-text)]">Promeni cenu</span>
             </button>
             {lower && (
-              <p className="text-lg text-[var(--wb-warning)]">Niža od cenovnika ({formatRsd(shown.listPriceRsd)}).</p>
+              <p className="text-lg text-[var(--wb-warning)]">Niža od cenovnika ({formatRsd(listTotal)}).</p>
+            )}
+            {/* A typed price is never replaced on its own. */}
+            {!correcting && amount !== listTotal && (source !== "hand" || listChanged || extras.length > 0) && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-[var(--wb-warning)] bg-[var(--wb-surface)] px-4 py-2">
+                <p className="text-lg font-semibold">
+                  {source === "hand" || amount === null
+                    ? "Cena je uneta ručno."
+                    : source === "saved"
+                      ? `Sačuvana cena: ${formatRsd(amount)}.`
+                      : `Cenovnik je promenjen, cena je ostala ${formatRsd(amount)}.`}{" "}
+                  Po cenovniku sada: {formatRsd(listTotal)}.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    changePrice(toText(listTotal), "list");
+                    flow.edited();
+                  }}
+                  className="min-h-16 rounded-xl border-2 border-[var(--wb-border-strong)] px-5 text-lg font-semibold"
+                >
+                  Uzmi {formatRsd(listTotal)}
+                </button>
+              </div>
             )}
 
             {needsReason && (
@@ -230,6 +436,7 @@ export default function ChargePanel({ slug, today, kind, washId, wash, current, 
                   id="charge-reason"
                   value={reason}
                   onChange={(e) => {
+                    touched.current = true;
                     setReason(e.target.value);
                     flow.edited();
                   }}
@@ -263,18 +470,22 @@ export default function ChargePanel({ slug, today, kind, washId, wash, current, 
           </fieldset>
 
           <section
-            aria-label={keypad ? "Cena" : "Ko naplaćuje"}
+            aria-label={keypad ? "Cena" : side === "list" ? "Dodavanje usluge" : "Ko naplaćuje"}
             className="rounded-2xl border border-[var(--wb-border)] bg-[var(--wb-surface)] p-4"
           >
             {keypad ? (
               <PriceKeypad
                 value={price}
                 onChange={(next) => {
-                  setPrice(next);
+                  changePrice(next, "hand");
                   flow.edited();
                 }}
-                onDone={() => setKeypad(false)}
+                onDone={() => setSide(null)}
               />
+            ) : blocked ? (
+              <p role="alert" className="text-xl font-semibold text-[var(--wb-warning)]">
+                {TAKEN_ELSEWHERE}
+              </p>
             ) : stale ? (
               <div role="alert" className="space-y-2 text-[var(--wb-warning)]">
                 <p className="text-xl font-semibold">Pranje je u međuvremenu promenjeno.</p>
@@ -299,6 +510,43 @@ export default function ChargePanel({ slug, today, kind, washId, wash, current, 
               </div>
             ) : !data ? (
               <p className="text-center text-xl text-[var(--wb-muted)]">Učitavanje...</p>
+            ) : side === "list" ? (
+              <div className="space-y-3">
+                <PriceList
+                  services={data.services}
+                  note={(id) =>
+                    id === shown.serviceId
+                      ? "Već na pranju"
+                      : extras.some((x) => x.serviceId === id) || onServer.some((x) => x.service.id === id)
+                        ? "Već dodato"
+                        : unsent.some((x) => x.serviceId === id)
+                          ? "Nije poslato"
+                          : null
+                  }
+                  disabled={(id) =>
+                    id === shown.serviceId ||
+                    extras.some((x) => x.serviceId === id) ||
+                    onServer.some((x) => x.service.id === id)
+                  }
+                  onPick={(s) => {
+                    const known = unsentExtras(slug, washId).find(
+                      (x) => x.serviceId === s.id && !server.extras.some((added) => added.id === x.id),
+                    );
+                    changeExtras([
+                      ...extras,
+                      known ?? { id: newWashId(), serviceId: s.id, name: s.name, priceRsd: s.priceRsd },
+                    ]);
+                    setSide(null);
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setSide(null)}
+                  className="min-h-16 w-full rounded-xl border border-[var(--wb-border-strong)] text-lg font-semibold"
+                >
+                  Nazad
+                </button>
+              </div>
             ) : (
               <div className="mx-auto max-w-md">
                 <WorkerStep

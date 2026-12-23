@@ -344,7 +344,7 @@ test("a locked worker sees a countdown", async ({ page }) => {
   await expect(keypadKey(page, "1")).toBeEnabled();
 });
 
-test("a start from a reservation is filled in and can be changed", async ({ page }) => {
+test("a start from a reservation is filled in, and the service is only shown", async ({ page }) => {
   const api = await mockApi(page);
   api.reservations = [reservation("r1", 1, "Ana Anić", "NS456CD")];
   await open(page);
@@ -353,14 +353,14 @@ test("a start from a reservation is filled in and can be changed", async ({ page
   await expect(entry(page)).toContainText("Ana Anić");
   await expect(plateField(page)).toHaveValue("NS456CD");
   await expect(plateField(page)).not.toBeFocused();
-  await expect(tile(page, "Usluga", "Kompletno pranje")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("reserved-service")).toHaveText("Kompletno pranje1.500 RSD");
+  await expect(page.getByRole("group", { name: "Usluga" }).getByRole("button")).toHaveCount(0);
   await expect(tile(page, "Boks", "Boks 1")).toHaveAttribute("aria-pressed", "true");
-  await tile(page, "Usluga", "Poliranje").click();
   await circle(page, "Jovana").click();
   await enterPin(page, PIN);
 
   await expect(success(page)).toContainText("NS456CD");
-  expect(api.starts[0].body).toMatchObject({ reservationId: "r1", serviceId: "s6", bayId: "b1", plateNumber: "NS456CD" });
+  expect(api.starts[0].body).toMatchObject({ reservationId: "r1", serviceId: "s2", bayId: "b1", plateNumber: "NS456CD" });
 });
 
 test("a reservation without a plate asks for it", async ({ page }) => {
@@ -649,7 +649,7 @@ test("washes and reservations: each car shown once, in the right column", async 
   await expect(running.filter({ hasText: "BG444DD" })).toContainText("Početak 17:30, 21. decembar 2026.");
   await expect(running.filter({ hasText: "Stara Uradi" })).toHaveCount(1);
   // A wash in progress can only be finished; a reservation in progress has no action.
-  await expect(running.getByRole("button")).toHaveText(Array(2).fill("Gotovo i naplaćeno"));
+  await expect(running.getByRole("button")).toHaveText(Array(2).fill(["Gotovo i naplaćeno", "+ Dodaj uslugu"]).flat());
   await expect(running.filter({ hasText: "Stara Uradi" }).getByRole("button")).toHaveCount(0);
 
   const done = column(page, "Završeno").getByRole("article");
