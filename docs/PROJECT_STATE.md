@@ -652,6 +652,21 @@ Referentni obrazac: booking flow (`web/app/book/[slug]/CategoryStep.tsx:61-63`, 
   Ostaje: između dve ispravne prijave radnika kolega i dalje ima do 4 pokušaja bez zaključavanja.
 - **B3 [važno], pogađanje PIN-a danima** (A2 Gate 11): zaključavanje je uvek 5 minuta. Predlog za A4:
   5 min, 15 min, 1 h; traži novu kolonu i izmenu ADR-032. Odobreno 2026-12-23.
+- **B6, rešeno u A4 Gate 3** (2026-12-23): uz 6 zahteva na 15 min važi i 20 dnevno po adresi, IPv6 se
+  broji po /64. Odbijen zahtev ne troši nijedan limit. Kupac vidi poruku servera i broj telefona perionice.
+  Hook `PASS` 779/779, Playwright `booking` 41/41, pravi HTTP: sedmi zahtev u 15 min i 21. u danu dobijaju
+  429. Reviewer i design-reviewer `ODOBRENO`. Najdalji datum rezervacije i dalje čeka Petra.
+- **Bezbednosni pregled A4** (2026-12-23): nema curenja između perionica. Otvoreno:
+  - **C1 [važno], čeka Petra (menja ADR-032):** tačan PIN briše brojač grešaka, pa kolega ima oko 120 tihih
+    pokušaja dnevno (oko 31% šanse za 26 radnih dana). Predlog: zbirni brojač koji tačan PIN ne briše;
+    na 15 grešaka zaključava, a gasi ga nov PIN ili 24 h bez greške.
+  - **C2 [važno], pre produkcije:** iza Dockera svi IPv6 posetioci mogu da dele jedan limit. Za pilot ne
+    praviti AAAA zapis za `api.` domen. Pre uključivanja IPv6 dodati zbirni limit po /48.
+  - **C3 [sitno]:** dnevni limit troše i odbijene rezervacije (400, 409), za sve perionice zajedno.
+  - **C4 [sitno], za uputstvo:** kolega može namerno da zaključa radnika do 1 h. Radnik tada zove vlasnika za
+    nov PIN, a pranje do tada upisuje drugi radnik pod svojim PIN-om.
+  - **C5 [sitno], starije:** prva prijava preko Google-a na postojeći nalog kupca treba da obriše staru
+    lozinku (`CustomerAuthController.cs:119`), jer registracija ne proverava email.
 - **B6 [važno], zatrpavanje javnim rezervacijama** (A3 Gate 8): jedino ograničenje je 6 zahteva na 15
   minuta po IP adresi, bez dnevnog limita i najdaljeg datuma, a kod IPv6 svaka adresa ima svoj limit.
   Predlog za A4: dnevni limit, IPv6 grupisan po /64. Pažnja: kupci na mobilnoj mreži dele istu adresu.

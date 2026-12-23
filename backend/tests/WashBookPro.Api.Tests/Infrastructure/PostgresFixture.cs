@@ -37,6 +37,7 @@ public sealed class PostgresFixture : IAsyncLifetime
             // shared factory gets limits no test run can reach. RateLimitingTests
             // builds its own factory with low limits.
             builder.UseSetting("RateLimiting:Reservations:PermitLimit", "100000");
+            builder.UseSetting("RateLimiting:ReservationsDaily:PermitLimit", "100000");
             builder.UseSetting("RateLimiting:Login:PermitLimit", "100000");
             builder.UseSetting("RateLimiting:Logout:PermitLimit", "100000");
             builder.ConfigureTestServices(services =>
