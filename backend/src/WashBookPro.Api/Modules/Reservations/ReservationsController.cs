@@ -34,6 +34,12 @@ public partial class ReservationsController : ControllerBase
     // POST /reservations allows this much for the time spent filling in the form.
     private static readonly TimeSpan BookingFormTolerance = TimeSpan.FromMinutes(10);
 
+    // The last Belgrade calendar date a customer can book online, counted from today.
+    private const int MaximumBookingDaysAhead = 60;
+
+    private static readonly string TooFarAheadError =
+        $"Online rezervacija je moguća najviše {MaximumBookingDaysAhead} dana unapred.";
+
     // The name and the plate of a public booking go into an email sent to an address the
     // visitor typed, so neither may carry a link or an address. See LooksLikeLink.
     private static readonly string[] LinkParts = ["/", ":", "@", "www."];
@@ -409,6 +415,11 @@ public partial class ReservationsController : ControllerBase
 
         if (plateNumber is not null && LooksLikeLink(plateNumber))
             return BadRequest(new { error = LinkInPlateError });
+
+        // Only here: staff book a phone customer for any date.
+        var today = BelgradeDate(_timeProvider.GetUtcNow().UtcDateTime);
+        if (BelgradeDate(startsAtUtc) > today.AddDays(MaximumBookingDaysAhead))
+            return BadRequest(new { error = TooFarAheadError });
 
         var result = await CreateReservationCoreAsync(
             tenantId: tenant.Id,

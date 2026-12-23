@@ -178,7 +178,8 @@ public sealed class TenantIsolationReservationsTests(PostgresFixture fixture)
     {
         var (a, b) = await ArrangeAsync();
         var before = await CountTenantDataAsync(b.Tenant.Id);
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
 
         var body = Body(a.Service.Id, b.Bay.Id);
         body["tenantSlug"] = a.Tenant.Slug;
@@ -195,7 +196,8 @@ public sealed class TenantIsolationReservationsTests(PostgresFixture fixture)
     {
         var (a, b) = await ArrangeAsync();
         var before = await CountTenantDataAsync(b.Tenant.Id);
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
 
         var body = Body(b.Service.Id, a.Bay.Id);
         body["tenantSlug"] = a.Tenant.Slug;
@@ -228,7 +230,8 @@ public sealed class TenantIsolationReservationsTests(PostgresFixture fixture)
     public async Task Public_create_with_own_slug_bay_and_service_returns_201_control()
     {
         var (a, _) = await ArrangeAsync();
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
 
         var body = Body(a.Service.Id, a.Bay.Id);
         body["tenantSlug"] = a.Tenant.Slug;

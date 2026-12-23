@@ -186,7 +186,8 @@ public sealed class OpeningHoursTests(PostgresFixture fixture)
     [InlineData("2030-01-15T22:00:00Z", HttpStatusCode.Conflict)]
     public async Task Online_booking_has_to_fit_inside_the_hours(string startsAt, HttpStatusCode expected)
     {
-        using var s = await CreateAsync(fixture);
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var s = await CreateAsync(fixture, factory);
 
         var response = await BookAsync(s, s.Client, startsAt);
 
@@ -196,7 +197,8 @@ public sealed class OpeningHoursTests(PostgresFixture fixture)
     [Fact]
     public async Task Online_booking_follows_the_weekday_and_refuses_a_closed_day()
     {
-        using var s = await CreateAsync(fixture);
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var s = await CreateAsync(fixture, factory);
         await s.Data.SetOpeningHoursAsync(s.Tenant.Id, 2, null, null);
         await s.Data.SetOpeningHoursAsync(s.Tenant.Id, 3, new TimeOnly(19, 0), new TimeOnly(21, 0));
 

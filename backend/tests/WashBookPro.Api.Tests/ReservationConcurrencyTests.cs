@@ -25,7 +25,8 @@ public sealed class ReservationConcurrencyTests(PostgresFixture fixture)
     public async Task Parallel_requests_for_same_slot_create_exactly_one_reservation()
     {
         var (tenant, bayA, _, service) = await ArrangeAsync();
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
         await WarmUpAsync(client, tenant, service);
 
         var responses = await Task.WhenAll(Enumerable.Range(0, 10)
@@ -41,7 +42,8 @@ public sealed class ReservationConcurrencyTests(PostgresFixture fixture)
     public async Task Parallel_requests_for_same_time_on_two_bays_both_succeed()
     {
         var (tenant, bayA, bayB, service) = await ArrangeAsync();
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
         await WarmUpAsync(client, tenant, service);
 
         var responses = await Task.WhenAll(
@@ -56,7 +58,8 @@ public sealed class ReservationConcurrencyTests(PostgresFixture fixture)
     public async Task Parallel_overlapping_requests_on_one_bay_create_exactly_one_reservation()
     {
         var (tenant, bayA, _, service) = await ArrangeAsync();
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
         await WarmUpAsync(client, tenant, service);
 
         // 09:00, 09:05 ... 09:25 with a 30 min service: every pair overlaps.
@@ -78,7 +81,8 @@ public sealed class ReservationConcurrencyTests(PostgresFixture fixture)
         await _data.CreateReservationAsync(
             tenant.Id, bayA.Id, service.Id,
             At(8, 30).UtcDateTime, At(9, 0).UtcDateTime, ReservationStatus.NoShow);
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
 
         var slots = await client.GetFromJsonAsync<List<Slot>>(
             AvailabilityUrl(tenant, service), TestContext.Current.CancellationToken);

@@ -514,7 +514,8 @@ public sealed class TenantSettingsTests(PostgresFixture fixture)
     [Fact]
     public async Task A_booking_email_carries_the_new_data()
     {
-        using var s = await OwnerAsync();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var s = await OwnerAsync(factory);
         var name = $"Kod <Pere> & \"Sina\" {Guid.NewGuid():N}";
         await s.Client.PutAsJsonAsync(Url, Body(name: name, address: "Nova 5", phone: "018 777"), Ct);
 
@@ -555,9 +556,9 @@ public sealed class TenantSettingsTests(PostgresFixture fixture)
     // ---- helpers ------------------------------------------------------------------------
 
     // Signed in with the account, not with a PIN.
-    private async Task<WashScenario> OwnerAsync()
+    private async Task<WashScenario> OwnerAsync(WebApplicationFactory<Program>? factory = null)
     {
-        var scenario = await CreateAsync(fixture, role: "Owner");
+        var scenario = await CreateAsync(fixture, factory, role: "Owner");
         scenario.UseStaffToken();
         return scenario;
     }
