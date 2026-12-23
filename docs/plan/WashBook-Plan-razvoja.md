@@ -147,7 +147,8 @@ Stavke iz starog plana sanacije koje mogu napraviti štetu u stvarnoj upotrebi. 
 - [ ] Dnevni presek: broj pranja, prihod (keš / kartica), po radniku, po usluzi
 - [ ] Unos stanja kase na kraju dana i prikaz **razlike između sistema i kase**
 - [ ] Uz stanje kase i dnevni zbir sa POS terminala, sa posebnom razlikom za kartice (dodato 23. dec)
-- [ ] Pregled dana ističe pranja čija se usluga ili tablica razlikuje od rezervacije (dodato 23. dec)
+- [ ] Pregled dana ističe pranja sa dodatom uslugom, sniženom cenom ili tablicom koja se razlikuje od rezervacije (dodato 23. dec)
+- [ ] Pranje iz rezervacije uvek ima rezervisanu uslugu; radnik uz PIN dodaje usluge iz cenovnika (dodato 23. dec, ADR-032)
 - [ ] Pregled audit loga, sa istaknutim storniranjima i izmenama cena
 - [ ] Javna stranica: naziv, logo i boja (isto i na terminalu), adresa, radno vreme, link na mapu
 - [ ] QR kod za zakazivanje (za štampu na pultu i Instagram)

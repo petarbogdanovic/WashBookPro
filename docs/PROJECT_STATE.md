@@ -319,8 +319,8 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
 - Cenu i način plaćanja radnik ispravlja samo za pranje završeno istog dana; starije samo vlasnik.
 - Ekran na kome vlasnik stornira pranje ide u A3, uz pregled dana.
 - 2026-12-23: nalazi B1 i B2 se rešavaju u A3, a B3 u A4 uz izmenu ADR-032.
-- 2026-12-23: kad pranje kreće iz rezervacije, radnik uslugu samo vidi i ne bira je. Način
-  dodavanja usluge posle rezervacije treba tek dogovoriti. Radi se na početku A3.
+- 2026-12-23: kad pranje kreće iz rezervacije, radnik uslugu samo vidi i ne bira je. Dodatnu
+  uslugu iz cenovnika dodaje uz PIN, a cena se sabira (A3 Gate 1 i 2, izmena ADR-032).
 
 **Status po gate-ovima:**
 
@@ -443,6 +443,25 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
     `lastCorrection` (provera je stroža).
   - `reviewer` i `design-reviewer`: `ODOBRENO`. `security-reviewer`: poslate ispravke zatvorene,
     otvoreni su B1–B5 i S1 u „Otvoreni nalazi“.
+
+---
+
+## Sprint A3 — plan po gate-ovima
+
+Sprintovi A2–A4 su odobreni jedan za drugim (2026-12-22). Grana je `sprint/A3`, iz `sprint/A2`.
+Polazno stanje: 487 backend testova, 126 Playwright testova. Svaki gate prolazi kroz hook i
+`reviewer`, a gate-ovi sa ekranima i kroz `design-reviewer`.
+
+| Gate | Zadatak | Agent | Gate komanda | Stanje |
+|---|---|---|---|---|
+| 1 | Usluga iz rezervacije se ne menja; dodavanje usluga na pranje, API. | backend-dev | `dotnet test --filter "FullyQualifiedName~WashExtra"` i pravi HTTP zahtevi | |
+| 2 | Isto na terminalu: usluga samo za čitanje, „+ Dodaj uslugu“, upozorenje na sledeću rezervaciju. | frontend-dev | `playwright test wash-extra wash-start wash-finish` | |
+| 3 | Radno vreme po danima i neradni dan; pranje u toku zauzima boks za online termine; B5, S4. | backend-dev | `dotnet test --filter "FullyQualifiedName~Availability\|FullyQualifiedName~OpeningHours"` | |
+| 4 | Dnevni presek iz `Wash`, stanje kase i POS zbir, pregled audit loga, API. | backend-dev | `dotnet test --filter "FullyQualifiedName~DailyReport\|FullyQualifiedName~CashCount"` | |
+| 5 | Dashboard: pregled dana, kasa i razlike, audit log, storno (vlasnik), nalaz B. | frontend-dev | `playwright test owner-day` | |
+| 6 | Podešavanja perionice, API: naziv, logo, boja, adresa, telefon, mapa. | backend-dev | `dotnet test --filter "FullyQualifiedName~TenantSettings"` | |
+| 7 | Podešavanja i QR kod u dashboardu; javna stranica i terminal sa podacima perionice; „undefined“ i „Car/Van“. | frontend-dev | `playwright test settings booking` | |
+| 8 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | |
 
 ## Predlozi zadataka za naredne sprintove
 

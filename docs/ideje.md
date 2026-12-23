@@ -11,8 +11,8 @@ Format: datum, ideja u jednoj rečenici, zašto bi bila korisna.
 ## Lista
 
 - **2026-12-22, podusluge:** usluga ima dodatke koji se čekiraju (vosak, usisavanje) i
-  sabiraju na osnovnu cenu. Tačnija statistika i cena koju kupac vidi unapred. U pilotu
-  radnik za dodatak upisuje veću cenu.
+  sabiraju na osnovnu cenu. Tačnija statistika i cena koju kupac vidi unapred. Od Sprinta
+  A3 radnik na pranje dodaje celu uslugu iz cenovnika (ADR-032).
 - **2026-12-22, raspored smena:** vlasnik u dashboardu označi ko kog dana radi, a terminal
   prikazuje samo te radnike. Manje krugova na ekranu i teža zloupotreba tuđeg PIN-a. Prvi
   kandidat ako pilot pokaže da PIN i presek po radniku nisu dovoljni.
