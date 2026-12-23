@@ -566,6 +566,22 @@ prvobitnog plana, na Petrov zahtev).
   - Reviewer: jedan važan nalaz (dupla rezervacija posle prekida) i pet sitnih; `design-reviewer`: dve
     važne primedbe. Ispravljeno, zatim oba `ODOBRENO`.
 
+## Sprint A4 — plan po gate-ovima
+
+Grana je `sprint/A4`, iz `sprint/A3`. Sprint je unapred odobren (2026-12-22), a podela na gate-ove i
+komande su **predlog koji Petar potvrđuje**. Gate-ovi 1–3 rešavaju već prihvaćene nalaze.
+
+| Gate | Zadatak | Agent | Gate komanda | Stanje |
+|---|---|---|---|---|
+| 1 | S1: izgubljen odgovor na osvežavanje tokena ne odjavljuje tablet. | backend-dev | `dotnet test --filter "FullyQualifiedName~RefreshGrace"` | |
+| 2 | B3: zaključavanje PIN-a raste (5 min, 15 min, 1 h), ADR-032. | backend-dev, frontend-dev | `dotnet test --filter "FullyQualifiedName~WorkerPin"`, `playwright test workers wash-start` | |
+| 3 | B6: dnevni limit javnih rezervacija, IPv6 po /64. | backend-dev | `dotnet test --filter "FullyQualifiedName~RateLimiting"` | |
+| 4 | Backup baze i probano vraćanje, uputstvo za puštanje. | čeka Petra (izmene u `infra/`) | vraćanje kopije u zasebnu bazu i poređenje broja redova | |
+| 5 | Uputstvo za radnike na jednoj strani. | čeka Petra (tekst) | pregled na papiru | |
+| 6 | Završna provera i PR. | orchestrator | svi testovi, Playwright i CI zeleni | |
+
+Van gate-ova, radi Petar: server, DNS, Resend domen, uptime monitor, provera na tabletu.
+
 ## Predlozi zadataka za naredne sprintove
 
 - **Lint u web-u.** Popraviti postojeće lint greške (`<a href="/">` u
