@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Npgsql;
 using WashBookPro.Api.Common.Extensions;
 using WashBookPro.Api.Common.Persistence;
 using WashBookPro.Api.Modules.Customers.Dtos;
@@ -22,6 +23,12 @@ public class CustomerAuthController(
     IConfiguration config,
     ILogger<CustomerAuthController> logger) : ControllerBase
 {
+    private const string InvalidCredentialsError = "Invalid credentials.";
+    private const string InvalidSessionError = "Invalid or expired refresh token.";
+    private const string WrongPasswordError = "Trenutna lozinka nije ispravna.";
+
+    private static readonly string NoPasswordHash = BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString());
+
     // POST /auth/customer/register
     [HttpPost("register")]
     [EnableRateLimiting(RateLimitingExtensions.LoginPolicy)]
@@ -60,14 +67,17 @@ public class CustomerAuthController(
     {
         var customer = await db.CustomerAccounts.SingleOrDefaultAsync(c => c.Email == request.Email);
 
-        if (customer is null || customer.PasswordHash is null ||
-            !BCrypt.Net.BCrypt.Verify(request.Password, customer.PasswordHash))
-            return Unauthorized(new { error = "Invalid credentials." });
+        // Always one hash check, so the time does not tell an unknown address or an
+        // account without a password from a wrong password.
+        var matches = BCrypt.Net.BCrypt.Verify(request.Password, customer?.PasswordHash ?? NoPasswordHash);
+        if (customer?.PasswordHash is null || !matches)
+            return Unauthorized(new { error = InvalidCredentialsError });
 
         var refreshToken = Guid.NewGuid().ToString();
         customer.RefreshToken = refreshToken;
         customer.RefreshTokenExpiresAt = DateTimeOffset.UtcNow.AddDays(30);
-        await db.SaveChangesAsync();
+        if (!await TrySaveAccountAsync())
+            return Unauthorized(new { error = InvalidCredentialsError });
 
         var (accessToken, expiresAt) = GenerateAccessToken(customer);
         return Ok(new CustomerAuthResponse(accessToken, refreshToken, expiresAt));
@@ -81,12 +91,13 @@ public class CustomerAuthController(
             .SingleOrDefaultAsync(c => c.RefreshToken == request.RefreshToken);
 
         if (customer is null || customer.RefreshTokenExpiresAt < DateTimeOffset.UtcNow)
-            return Unauthorized(new { error = "Invalid or expired refresh token." });
+            return Unauthorized(new { error = InvalidSessionError });
 
         var refreshToken = Guid.NewGuid().ToString();
         customer.RefreshToken = refreshToken;
         customer.RefreshTokenExpiresAt = DateTimeOffset.UtcNow.AddDays(30);
-        await db.SaveChangesAsync();
+        if (!await TrySaveAccountAsync())
+            return Unauthorized(new { error = InvalidSessionError });
 
         var (accessToken, expiresAt) = GenerateAccessToken(customer);
         return Ok(new CustomerAuthResponse(accessToken, refreshToken, expiresAt));
@@ -116,6 +127,33 @@ public class CustomerAuthController(
         if (email is null || googleId is null)
             return Unauthorized(new { error = "Google did not return required claims." });
 
+        CustomerAccount customer;
+        string refreshToken;
+        try
+        {
+            (customer, refreshToken) = await SignInWithGoogleAsync(email, googleId, firstName, lastName);
+        }
+        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException
+            || ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            // Another request changed the password or created the account meanwhile:
+            // once more, on the account as it is now.
+            db.ChangeTracker.Clear();
+            (customer, refreshToken) = await SignInWithGoogleAsync(email, googleId, firstName, lastName);
+        }
+
+        await HttpContext.SignOutAsync("ExternalCookie");
+
+        var (accessToken, expiresAt) = GenerateAccessToken(customer);
+
+        var frontendBase = config["Frontend:BaseUrl"] ?? "http://localhost:3000";
+        return Redirect($"{frontendBase}/auth/callback?token={Uri.EscapeDataString(accessToken)}&refresh={Uri.EscapeDataString(refreshToken)}");
+    }
+
+    // Finds or creates the account, links Google to it and opens a new session.
+    private async Task<(CustomerAccount Customer, string RefreshToken)> SignInWithGoogleAsync(
+        string email, string googleId, string firstName, string lastName)
+    {
         var customer = await db.CustomerAccounts.SingleOrDefaultAsync(c => c.Email == email);
 
         if (customer is null)
@@ -135,6 +173,10 @@ public class CustomerAuthController(
         else if (customer.GoogleId is null)
         {
             customer.GoogleId = googleId;
+            // Registration does not check the email, so somebody else may have set this
+            // password. Their session ends too: an account has one refresh token, and
+            // it is replaced below.
+            customer.PasswordHash = null;
         }
 
         var refreshToken = Guid.NewGuid().ToString();
@@ -142,12 +184,7 @@ public class CustomerAuthController(
         customer.RefreshTokenExpiresAt = DateTimeOffset.UtcNow.AddDays(30);
         await db.SaveChangesAsync();
 
-        await HttpContext.SignOutAsync("ExternalCookie");
-
-        var (accessToken, expiresAt) = GenerateAccessToken(customer);
-
-        var frontendBase = config["Frontend:BaseUrl"] ?? "http://localhost:3000";
-        return Redirect($"{frontendBase}/auth/callback?token={Uri.EscapeDataString(accessToken)}&refresh={Uri.EscapeDataString(refreshToken)}");
+        return (customer, refreshToken);
     }
 
     // GET /auth/customer/me
@@ -177,7 +214,8 @@ public class CustomerAuthController(
         if (request.LastName is not null) customer.LastName = request.LastName;
         if (request.PhoneNumber is not null) customer.PhoneNumber = request.PhoneNumber;
 
-        await db.SaveChangesAsync();
+        if (!await TrySaveAccountAsync())
+            return Unauthorized(new { error = InvalidSessionError });
 
         return Ok(new CustomerResponse(
             customer.Id, customer.FirstName, customer.LastName,
@@ -198,7 +236,7 @@ public class CustomerAuthController(
 
         if (customer.PasswordHash is null ||
             !BCrypt.Net.BCrypt.Verify(request.CurrentPassword, customer.PasswordHash))
-            return BadRequest(new { error = "Trenutna lozinka nije ispravna." });
+            return BadRequest(new { error = WrongPasswordError });
 
         var emailTaken = await db.CustomerAccounts
             .AnyAsync(c => c.Email == request.NewEmail && c.Id != customerId);
@@ -206,7 +244,8 @@ public class CustomerAuthController(
             return Conflict(new { error = "Email adresa je već zauzeta." });
 
         customer.Email = request.NewEmail;
-        await db.SaveChangesAsync();
+        if (!await TrySaveAccountAsync())
+            return Unauthorized(new { error = WrongPasswordError });
 
         // TODO: send verification email to new address in Faza 2
         logger.LogInformation("Customer {CustomerId} changed email", customerId);
@@ -228,7 +267,7 @@ public class CustomerAuthController(
 
         if (customer.PasswordHash is null ||
             !BCrypt.Net.BCrypt.Verify(request.CurrentPassword, customer.PasswordHash))
-            return BadRequest(new { error = "Trenutna lozinka nije ispravna." });
+            return BadRequest(new { error = WrongPasswordError });
 
         customer.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
 
@@ -236,7 +275,8 @@ public class CustomerAuthController(
         var newRefresh = Guid.NewGuid().ToString();
         customer.RefreshToken = newRefresh;
         customer.RefreshTokenExpiresAt = DateTimeOffset.UtcNow.AddDays(30);
-        await db.SaveChangesAsync();
+        if (!await TrySaveAccountAsync())
+            return Unauthorized(new { error = WrongPasswordError });
 
         logger.LogInformation(
             "Customer {CustomerId} changed password. All other sessions invalidated via token rotation.",
@@ -244,6 +284,20 @@ public class CustomerAuthController(
 
         var (accessToken, expiresAt) = GenerateAccessToken(customer);
         return Ok(new CustomerAuthResponse(accessToken, newRefresh, expiresAt));
+    }
+
+    // False when the password changed after this request read the account: nothing is saved.
+    private async Task<bool> TrySaveAccountAsync()
+    {
+        try
+        {
+            await db.SaveChangesAsync();
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return false;
+        }
     }
 
     private (string token, DateTimeOffset expiresAt) GenerateAccessToken(CustomerAccount customer)

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using WashBookPro.Api.Common.Formatting;
 using WashBookPro.Api.Common.Persistence;
 using WashBookPro.Api.Modules.Reports.Dtos;
 using WashBookPro.Api.Modules.Reservations.Entities;
@@ -164,7 +165,7 @@ internal static class DailyAttention
     }
 
     // Reservations of the day that were marked as no-show, or cancelled once their time
-    // had come or, by anyone but the owner, earlier on that day. When and by whom is known
+    // had come or, by anyone but the owner, at any time before it. When and by whom is known
     // only from the audit log.
     private static async Task AddReservationsAsync(
         AppDbContext db, DateTime start, DateTime end, List<AttentionItem> items)
@@ -223,15 +224,19 @@ internal static class DailyAttention
                 {
                     kind = "cancelled_after_start";
                 }
-                else if (BelgradeDay.DateOf(change.At) == BelgradeDay.DateOf(r.StartsAt)
-                    && !(change.ActorWorkerId is null && change.ActorUserId is { } userId && owners.Contains(userId)))
+                else if (change.ActorWorkerId is null && change.ActorUserId is { } userId && owners.Contains(userId))
+                {
+                    continue;
+                }
+                else if (BelgradeDay.DateOf(change.At) == BelgradeDay.DateOf(r.StartsAt))
                 {
                     kind = "cancelled_same_day";
                     detail = $", otkazano u {Term(change.At)}";
                 }
                 else
                 {
-                    continue;
+                    kind = "cancelled_before_day";
+                    detail = $", otkazano {SerbianDateFormatter.FormatDate(BelgradeDay.ToLocal(change.At))} u {Term(change.At)}";
                 }
             }
 

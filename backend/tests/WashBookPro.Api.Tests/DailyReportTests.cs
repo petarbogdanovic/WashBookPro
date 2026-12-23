@@ -491,7 +491,7 @@ public sealed class DailyReportTests(PostgresFixture fixture)
     [InlineData("2030-01-15", "2030-01-14T23:00:00Z", "2030-01-14T22:59:00Z")]
     [InlineData("2030-03-31", "2030-03-30T23:00:00Z", "2030-03-30T22:59:00Z")]
     [InlineData("2030-10-27", "2030-10-26T22:00:00Z", "2030-10-26T21:59:00Z")]
-    public async Task A_cancellation_on_the_day_of_the_slot_is_flagged_unless_the_owner_made_it(
+    public async Task A_cancellation_is_flagged_by_when_it_was_made_unless_the_owner_made_it(
         string date, string sameDay, string dayBefore)
     {
         using var d = await OwnerDay.CreateAsync(fixture);
@@ -506,7 +506,11 @@ public sealed class DailyReportTests(PostgresFixture fixture)
         d.S.UseStaffToken();
         await CancelAsync(byOwner);
 
-        var item = Assert.Single((await d.ReportAsync(date)).Items("attention"));
+        var items = (await d.ReportAsync(date)).Items("attention");
+        Assert.Equal(
+            [("cancelled_before_day", early.Id), ("cancelled_same_day", byWorker.Id)],
+            items.Select(i => (i.Text("kind")!, i.GetProperty("reservationId").GetGuid())));
+        var item = items[1];
         Assert.Equal("cancelled_same_day", item.Text("kind"));
         Assert.Equal(byWorker.Id, item.GetProperty("reservationId").GetGuid());
         Assert.Equal(sameDay, item.Text("at"));
@@ -536,6 +540,85 @@ public sealed class DailyReportTests(PostgresFixture fixture)
 
         Assert.Equal("cancelled_same_day", item.Text("kind"));
         Assert.Equal(JsonValueKind.Null, item.GetProperty("worker").ValueKind);
+    }
+
+    [Fact]
+    public async Task A_cancellation_days_before_the_slot_is_flagged_with_its_date_and_time()
+    {
+        using var d = await OwnerDay.CreateAsync(fixture);
+        var reservation = await ReserveAsync(d, "2030-01-15T09:00:00Z");
+        d.Clock.Set("2030-01-11T19:00:00Z");
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await d.S.Client.DeleteAsync($"/reservations/{reservation.Id}", Ct)).StatusCode);
+
+        var item = Assert.Single((await d.ReportAsync(Day)).Items("attention"));
+
+        Assert.Equal("cancelled_before_day", item.Text("kind"));
+        Assert.Equal(reservation.Id, item.GetProperty("reservationId").GetGuid());
+        Assert.Equal("2030-01-11T19:00:00Z", item.Text("at"));
+        Assert.Equal("Marko", item.GetProperty("worker").Text("name"));
+        Assert.Equal(
+            "Termin u 10:00, otkazano 11. januar 2030. u 20:00. Usluga: Test service.", item.Text("text"));
+        // It belongs to the day of the slot, not to the day it was made.
+        Assert.Empty((await d.ReportAsync("2030-01-11")).Items("attention"));
+    }
+
+    [Fact]
+    public async Task A_cancellation_by_the_owner_before_the_day_of_the_slot_is_not_listed()
+    {
+        using var d = await OwnerDay.CreateAsync(fixture);
+        var byOwner = await ReserveAsync(d, "2030-01-15T09:00:00Z");
+        var byWorker = await ReserveAsync(d, "2030-01-15T10:00:00Z");
+        d.Clock.Set("2030-01-11T19:00:00Z");
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await d.S.Client.DeleteAsync($"/reservations/{byWorker.Id}", Ct)).StatusCode);
+        d.S.UseStaffToken();
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await d.S.Client.DeleteAsync($"/reservations/{byOwner.Id}", Ct)).StatusCode);
+
+        var item = Assert.Single((await d.ReportAsync(Day)).Items("attention"));
+
+        Assert.Equal(byWorker.Id, item.GetProperty("reservationId").GetGuid());
+    }
+
+    [Fact]
+    public async Task An_earlier_cancellation_by_the_terminal_account_is_listed_without_a_worker()
+    {
+        using var d = await OwnerDay.CreateAsync(fixture);
+        var reservation = await ReserveAsync(d, "2030-01-15T10:00:00Z");
+        var account = await d.S.Data.CreateUserAsync(d.S.Tenant.Id, "Worker");
+        d.Clock.Set("2030-01-12T09:00:00Z");
+        using var clockFactory = d.Clock.Factory(fixture);
+        using var terminal = clockFactory.CreateClient();
+        terminal.DefaultRequestHeaders.Authorization = new("Bearer", await d.S.Data.LoginAsync(terminal, account));
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await terminal.DeleteAsync($"/reservations/{reservation.Id}", Ct)).StatusCode);
+
+        var item = Assert.Single((await d.ReportAsync(Day)).Items("attention"));
+
+        Assert.Equal("cancelled_before_day", item.Text("kind"));
+        Assert.Equal(JsonValueKind.Null, item.GetProperty("worker").ValueKind);
+    }
+
+    [Fact]
+    public async Task Another_tenants_earlier_cancellation_is_never_listed()
+    {
+        using var a = await OwnerDay.CreateAsync(fixture);
+        using var b = await OwnerDay.CreateAsync(fixture);
+        var foreign = await ReserveAsync(b, "2030-01-15T10:00:00Z");
+        b.Clock.Set("2030-01-12T09:00:00Z");
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await b.S.Client.DeleteAsync($"/reservations/{foreign.Id}", Ct)).StatusCode);
+
+        Assert.Empty((await a.ReportAsync(Day)).Items("attention"));
+        Assert.Equal(
+            foreign.Id,
+            Assert.Single((await b.ReportAsync(Day)).Items("attention")).GetProperty("reservationId").GetGuid());
     }
 
     private static List<JsonElement> Unresolved(JsonElement report) =>

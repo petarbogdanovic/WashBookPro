@@ -285,6 +285,36 @@ test.describe("day report", () => {
     });
   }
 
+  test("shows a reservation cancelled before its day with the date of cancelling", async ({ page }) => {
+    const api = await mock(page);
+    const text = "Termin u 10:00, otkazano 14. januar 2026. u 20:00. Usluga: Dubinsko pranje.";
+    api.attention = [
+      {
+        kind: "cancelled_before_day",
+        at: "2026-01-14T19:00:00Z",
+        washId: null,
+        reservationId: "r1",
+        plateNumber: null,
+        customerName: "Mila Milić",
+        customerPhone: "064/333-444",
+        worker: null,
+        text,
+      },
+    ];
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page);
+
+    const check = section(page, "Obratite pažnju");
+    const row = check.getByRole("listitem");
+    await expect(row).toContainText("Otkazano pre dana termina");
+    await expect(row).toContainText(text);
+    // Another day than the shown one: never a time on its own.
+    await expect(row.getByText("14. januar 2026. 20:00", { exact: true })).toBeVisible();
+    await expect(row.getByText("20:00", { exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await check.screenshot({ path: `${SCREENS}/owner-day-cancelled-before-390x844.png` });
+  });
+
   test("counts the cash: shortage and surplus before and after saving", async ({ page }) => {
     const api = await mock(page);
     await open(page);

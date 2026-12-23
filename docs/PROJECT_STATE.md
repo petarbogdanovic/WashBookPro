@@ -2,9 +2,9 @@
 
 **Poslednje ažuriranje:** 2026-12-23
 **Aktivan developer:** Solo (Petar Bogdanović)
-**Trenutna faza:** Faza A. A2, A3 i A4 su spojeni (PR #3, #4, #5, #6). Zakazivanje sa telefona je na grani
-`sprint/A4-telefon`. Testovi 2026-12-23: backend 823/823, Playwright 265/265 pre te grane. U kodu posle
-nje nema više zadataka do Kapije A → B; ostaju server, DNS, Resend, backup van servera, dogovor i razgovori.
+**Trenutna faza:** Faza A. A2, A3 i A4 su spojeni (PR #3–#7). Ispravke posle završnog
+bezbednosnog pregleda su na grani `sprint/A4-otkazivanja`. Testovi 2026-12-23: backend 841/841. U kodu
+posle nje nema više zadataka do Kapije A → B; ostaju server, DNS, Resend, backup van servera, dogovor i razgovori.
 Sprintovi A2, A3 i A4 su odobreni da idu jedan za drugim (Petar, 2026-12-22).
 Cilj je Kapija A → B do 10. januara 2027.
 
@@ -584,7 +584,8 @@ Petar potvrdio 2026-12-23.
 | 7 | Odobrene dopune posle pregleda: C1 (15 pogrešnih PIN-ova ukupno), boja i logo na javnoj strani, otkazano istog dana u pregledu, najmanje 20 min unapred. | backend-dev, frontend-dev | `--filter-class "*WorkerPin*"`, pravi HTTP | gotovo, `2fe61b6` |
 | 8 | Online rezervacija najviše 60 dana unapred. | backend-dev, frontend-dev | `--filter-class "*ReservationHorizon*"`, `playwright test booking`, pravi HTTP | gotovo: dan 60 prolazi, dan 61 dobija 400; stari testovi koji zakazuju 2030. rade sa lažnim satom (odobrio Petar) |
 | 9 | Lista čekanja uklonjena, `/` vodi na prijavu. | frontend-dev | `playwright test session` | gotovo |
-| 10 | Zakazivanje sa telefona, za QR kod (Petar odobrio 2026-12-23): polja bez uvećavanja i sa automatskim popunjavanjem, strana sama dolazi do sledećeg koraka, veći kalendar i dugmad, manje zaglavlje posle prvog koraka, naziv perionice na potvrdi. (Svako vreme jednom i sa više boksova server je već radio; sada je pokriveno i testom.) | frontend-dev | `playwright test booking` na 360×640 i 390×844, sa jednim i tri boksa; `design-reviewer`; na kraju pravi telefon | gotovo na grani `sprint/A4-telefon`, `booking` 52/52, oba pregleda `ODOBRENO`; pravi telefon (iPhone) se proverava kad aplikacija bude na serveru |
+| 10 | Zakazivanje sa telefona, za QR kod (Petar odobrio 2026-12-23): polja bez uvećavanja i sa automatskim popunjavanjem, strana sama dolazi do sledećeg koraka, veći kalendar i dugmad, manje zaglavlje posle prvog koraka, naziv perionice na potvrdi. (Svako vreme jednom i sa više boksova server je već radio; sada je pokriveno i testom.) | frontend-dev | `playwright test booking` na 360×640 i 390×844, sa jednim i tri boksa; `design-reviewer`; na kraju pravi telefon | gotovo, PR #7, `booking` 52/52, oba pregleda `ODOBRENO`; pravi telefon (iPhone) se proverava kad aplikacija bude na serveru |
+| 11 | Posle završnog bezbednosnog pregleda (Petar odobrio 2026-12-23): pregled dana prikazuje svako otkazivanje koje nije uradio vlasnik, i od ranijih dana; prva Google prijava gasi staru lozinku kupca; isključena perionica ne prima rezervacije; kopije baze u `.gitignore`. | backend-dev | `--filter-class "*DailyReport*"`, ceo skup, pravi HTTP | gotovo na grani `sprint/A4-otkazivanja`: backend 841/841, Playwright `owner-day` i `booking` 86/86, pravi HTTP 15/15; reviewer `ODOBRENO`, bezbednosni pregled bez kritičnih i važnih nalaza |
 
 Van gate-ova, radi Petar: server, DNS, Resend domen, uptime monitor, provera na tabletu.
 
@@ -675,8 +676,7 @@ Referentni obrazac: booking flow (`web/app/book/[slug]/CategoryStep.tsx:61-63`, 
   - **C3 [sitno]:** dnevni limit troše i odbijene rezervacije (400, 409), za sve perionice zajedno.
   - **C4 [sitno], za uputstvo:** kolega može namerno da zaključa radnika do 1 h. Radnik tada zove vlasnika za
     nov PIN, a pranje do tada upisuje drugi radnik pod svojim PIN-om.
-  - **C5 [sitno], starije:** prva prijava preko Google-a na postojeći nalog kupca treba da obriše staru
-    lozinku (`CustomerAuthController.cs:119`), jer registracija ne proverava email.
+  - **C5, rešeno u A4 Gate 11** (2026-12-23).
 - **B6, prvobitni nalaz (rešen, vidi iznad), zatrpavanje javnim rezervacijama** (A3 Gate 8): jedino ograničenje je 6 zahteva na 15
   minuta po IP adresi, bez dnevnog limita i najdaljeg datuma, a kod IPv6 svaka adresa ima svoj limit.
   Predlog za A4: dnevni limit, IPv6 grupisan po /64. Pažnja: kupci na mobilnoj mreži dele istu adresu.
@@ -691,7 +691,8 @@ Referentni obrazac: booking flow (`web/app/book/[slug]/CategoryStep.tsx:61-63`, 
   otkaže prošlu rezervaciju ili veže današnje pranje za sutrašnju. Predlog za A3.
 - **Za A3, pregled dana:** prikazati sva otkazivanja posle početka termina, sve „Nije došao“ (sa
   telefonom), nezavršena pranja i sve ispravke, jer kartica prikazuje samo poslednju.
-- **Za uputstvo:** vlasnik se ne prijavljuje na zajedničkom tabletu.
+- **Za uputstvo:** vlasnik se ne prijavljuje na zajedničkom tabletu, jer se otkazivanja bez PIN-a tada vode
+  kao njegova i ne ulaze u pregled dana.
 - **S3, dupli kupac** (A2 Gate 2): dve istovremene prve rezervacije sa istim telefonom na
   različitim boksovima mogu da naprave dva kupca. Posle pilota.
 - **S4, cena usluge bez provere, rešeno u A3 Gate 3** (A2 Gate 4, 2026-12-22): `ServicesController` prima bilo koju

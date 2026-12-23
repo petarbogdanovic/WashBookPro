@@ -13,6 +13,7 @@ const KINDS: Record<string, string> = {
   no_show: "Klijent nije došao",
   reservation_unresolved: "Rezervacija bez pranja",
   cancelled_same_day: "Otkazano na dan termina",
+  cancelled_before_day: "Otkazano pre dana termina",
 };
 
 export function AttentionList({ items, date }: { items: AttentionItem[]; date: string }) {
