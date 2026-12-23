@@ -27,6 +27,7 @@ public class AppDbContext : DbContext
     public DbSet<Reservation> Reservations => Set<Reservation>();
     public DbSet<Worker> Workers => Set<Worker>();
     public DbSet<Wash> Washes => Set<Wash>();
+    public DbSet<WashExtra> WashExtras => Set<WashExtra>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -119,6 +120,19 @@ public class AppDbContext : DbContext
             b.HasOne(w => w.StartedBy).WithMany().HasForeignKey(w => w.StartedByWorkerId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(w => w.CompletedBy).WithMany().HasForeignKey(w => w.CompletedByWorkerId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<Worker>().WithMany().HasForeignKey(w => w.VoidedByWorkerId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<WashExtra>(b =>
+        {
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).ValueGeneratedNever();
+            b.Property(e => e.PriceRsd).HasPrecision(10, 2);
+            // A service is on a wash only once: an extra cannot be deleted.
+            b.HasIndex(e => new { e.WashId, e.ServiceId }).IsUnique();
+            b.HasOne<Tenant>().WithMany().HasForeignKey(e => e.TenantId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Wash>().WithMany(w => w.Extras).HasForeignKey(e => e.WashId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(e => e.Service).WithMany().HasForeignKey(e => e.ServiceId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(e => e.AddedBy).WithMany().HasForeignKey(e => e.AddedByWorkerId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<AuditLog>(b =>

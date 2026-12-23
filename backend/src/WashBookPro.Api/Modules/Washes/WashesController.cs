@@ -29,6 +29,7 @@ public class WashesController(
     TimeProvider timeProvider) : ControllerBase
 {
     private const decimal MaxPriceRsd = 1_000_000;
+    private const int MaxExtrasPerCompletion = 10;
     private const string CorrectedAction = "wash.corrected";
 
     // 403 and not 401: the web client answers 401 by refreshing and repeating.
@@ -57,6 +58,12 @@ public class WashesController(
     private const string PastDayError = "Prošle dane može da menja samo vlasnik.";
     private const string OwnerOnlyVoidError = "Pranje može da stornira samo vlasnik.";
     private const string DateError = "Unesite datum u formatu GGGG-MM-DD.";
+    private const string ReservedServiceError = "Pranje iz rezervacije mora da ima rezervisanu uslugu.";
+    private const string ExtraIdRequiredError = "ID dodatne usluge je obavezan.";
+    private const string ExtraIdTakenError = "Dodatna usluga sa ovim ID-jem već postoji.";
+    private const string ServiceAlreadyOnWashError = "Ova usluga je već na pranju.";
+    private const string TooManyExtrasError = "Uz naplatu može da se doda najviše 10 usluga.";
+    private const string ExtraAfterCompletionError = "Pranje je već naplaćeno, usluga ne može da se doda.";
 
     private static readonly TimeZoneInfo BelgradeTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Belgrade");
 
@@ -80,7 +87,17 @@ public class WashesController(
         new NamedRef(w.StartedBy.Id, w.StartedBy.Name),
         w.CompletedBy == null ? null : new NamedRef(w.CompletedBy.Id, w.CompletedBy.Name),
         // Filled in from the audit log, see WithLastCorrectionAsync.
-        null);
+        null,
+        w.Extras
+            .OrderBy(e => e.AddedAt)
+            .ThenBy(e => e.Id)
+            .Select(e => new WashExtraResponse(
+                e.Id,
+                new NamedRef(e.Service.Id, e.Service.Name),
+                e.PriceRsd,
+                new NamedRef(e.AddedBy.Id, e.AddedBy.Name),
+                e.AddedAt))
+            .ToList());
 
     [HttpPost]
     public async Task<IActionResult> Start([FromBody] StartWashRequest req)
@@ -121,8 +138,13 @@ public class WashesController(
         if (!await db.Bays.AnyAsync(b => b.Id == req.BayId && b.TenantId == tenantId && b.IsActive))
             return NotFound(new { error = BayNotFoundError });
 
-        var service = await db.Services
-            .FirstOrDefaultAsync(s => s.Id == req.ServiceId && s.TenantId == tenantId && s.IsActive);
+        // The booked service is fixed; anything more is added as an extra.
+        if (reservation is not null && req.ServiceId != reservation.ServiceId)
+            return Conflict(new { error = ReservedServiceError });
+
+        // A booked service that was deactivated since can still be washed.
+        var service = await db.Services.FirstOrDefaultAsync(
+            s => s.Id == req.ServiceId && s.TenantId == tenantId && (s.IsActive || reservation != null));
         if (service is null) return NotFound(new { error = ServiceNotFoundError });
 
         if (reservation is not null
@@ -140,8 +162,7 @@ public class WashesController(
             PlateNumber = plate,
             StartedByWorkerId = worker.Id,
             StartedAt = UtcNow(),
-            // Rounded to the column's scale here, so the audit row holds the stored value.
-            ListPriceRsd = decimal.Round(service.PriceRsd, 2, MidpointRounding.AwayFromZero),
+            ListPriceRsd = ToStoredPrice(service.PriceRsd),
         };
         db.Washes.Add(wash);
 
@@ -179,6 +200,49 @@ public class WashesController(
         return StatusCode(StatusCodes.Status201Created, await GetResponseAsync(wash.Id));
     }
 
+    // A service added to a wash in progress. There is no removal: if the customer changes
+    // their mind, the wash is charged less, with a reason (ADR-032).
+    [HttpPost("{id:guid}/extras")]
+    public async Task<IActionResult> AddExtra(Guid id, [FromBody] WashExtraRequest req)
+    {
+        if (tenantContext.TenantId is not { } tenantId) return Unauthorized();
+        var (worker, denied) = await GetActiveWorkerAsync(tenantId);
+        if (worker is null) return denied!;
+
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+
+        // The lock keeps the total right next to other adds and a completion.
+        var wash = await LockWashAsync(id, tenantId);
+        if (wash is null) return NotFound(new { error = WashNotFoundError });
+        if (req.Id == Guid.Empty) return BadRequest(new { error = ExtraIdRequiredError });
+
+        if (await FindMissingExtrasAsync(wash, [req]) is not { } missing)
+            return Conflict(new { error = ExtraIdTakenError });
+        // A repeat succeeds even if the wash has been charged in the meantime.
+        if (missing.Count == 0) return Ok(await GetResponseAsync(id));
+        if (wash.VoidedAt is not null) return Conflict(new { error = VoidedError });
+        if (wash.CompletedAt is not null) return Conflict(new { error = ExtraAfterCompletionError });
+        if (await HasRepeatedServiceAsync(wash, missing))
+            return Conflict(new { error = ServiceAlreadyOnWashError });
+
+        if (await FindActiveServicesAsync(missing, tenantId) is not { } services)
+            return NotFound(new { error = ServiceNotFoundError });
+        AddExtraRow(wash, req.Id, services[req.ServiceId], worker.Id);
+
+        try
+        {
+            await db.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (IsTakenExtraId(ex))
+        {
+            return Conflict(new { error = ExtraIdTakenError });
+        }
+
+        await transaction.CommitAsync();
+
+        return Ok(await GetResponseAsync(id));
+    }
+
     [HttpPost("{id:guid}/complete")]
     public async Task<IActionResult> Complete(Guid id, [FromBody] CompleteWashRequest req)
     {
@@ -197,9 +261,28 @@ public class WashesController(
         if (req.PriceRsd is not { } price || !IsValidPrice(price))
             return BadRequest(new { error = PriceError });
 
+        var sent = req.Extras ?? [];
+        if (sent.Count > MaxExtrasPerCompletion) return BadRequest(new { error = TooManyExtrasError });
+        if (sent.Any(e => e is null || e.Id == Guid.Empty)) return BadRequest(new { error = ExtraIdRequiredError });
+        var extras = sent.OfType<WashExtraRequest>().Distinct().ToList();
+        if (extras.DistinctBy(e => e.Id).Count() != extras.Count
+            || await FindMissingExtrasAsync(wash, extras) is not { } missing)
+            return Conflict(new { error = ExtraIdTakenError });
+
+        // A charged wash takes no more extras, so this is not a repeat.
+        if (wash.CompletedAt is not null && missing.Count > 0)
+            return Conflict(new { error = AlreadyCompletedError });
+
+        if (await HasRepeatedServiceAsync(wash, missing))
+            return Conflict(new { error = ServiceAlreadyOnWashError });
+
+        if (await FindActiveServicesAsync(missing, tenantId) is not { } services)
+            return NotFound(new { error = ServiceNotFoundError });
+        var total = wash.ListPriceRsd + missing.Sum(e => ToStoredPrice(services[e.ServiceId].PriceRsd));
+
         // A reason is kept only for a price below the list price.
         string? reason = null;
-        if (price < wash.ListPriceRsd)
+        if (price < total)
         {
             reason = req.PriceReason?.Trim();
             if (string.IsNullOrEmpty(reason)) return BadRequest(new { error = PriceReasonRequiredError });
@@ -211,6 +294,9 @@ public class WashesController(
             var same = wash.PaymentMethod == paymentMethod && wash.PriceRsd == price && wash.PriceReason == reason;
             return same ? Ok(await GetResponseAsync(id)) : Conflict(new { error = AlreadyCompletedError });
         }
+
+        foreach (var extra in missing)
+            AddExtraRow(wash, extra.Id, services[extra.ServiceId], worker.Id);
 
         wash.CompletedAt = UtcNow();
         wash.CompletedByWorkerId = worker.Id;
@@ -241,7 +327,15 @@ public class WashesController(
             audit.SetReservationStatus(reservation, ReservationStatus.Completed);
         }
 
-        await db.SaveChangesAsync();
+        try
+        {
+            await db.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (IsTakenExtraId(ex))
+        {
+            return Conflict(new { error = ExtraIdTakenError });
+        }
+
         await transaction.CommitAsync();
 
         return Ok(await GetResponseAsync(id));
@@ -388,6 +482,87 @@ public class WashesController(
 
         return Ok(await WithLastCorrectionAsync(washes));
     }
+
+    // The requested extras that are not on the wash yet. Null when an id is already used
+    // for something else. Another tenant's id is not visible here and fails on the insert.
+    private async Task<List<WashExtraRequest>?> FindMissingExtrasAsync(Wash wash, List<WashExtraRequest> requested)
+    {
+        if (requested.Count == 0) return requested;
+
+        var ids = requested.Select(e => e.Id).ToList();
+        var stored = await db.WashExtras
+            .Where(e => ids.Contains(e.Id) && e.TenantId == wash.TenantId)
+            .ToDictionaryAsync(e => e.Id);
+
+        if (requested.Any(r => stored.TryGetValue(r.Id, out var e)
+            && (e.WashId != wash.Id || e.ServiceId != r.ServiceId)))
+            return null;
+
+        return requested.Where(r => !stored.ContainsKey(r.Id)).ToList();
+    }
+
+    // Whether adding these would put a service on the wash twice. Checked before the
+    // services are looked up, so a deactivated one is still reported as already there.
+    // The caller holds the wash row lock; the unique index backs it up.
+    private async Task<bool> HasRepeatedServiceAsync(Wash wash, List<WashExtraRequest> added)
+    {
+        if (added.Count == 0) return false;
+
+        var ids = added.Select(e => e.ServiceId).ToList();
+        return ids.Contains(wash.ServiceId)
+            || ids.Distinct().Count() != ids.Count
+            || await db.WashExtras.AnyAsync(
+                e => e.WashId == wash.Id && e.TenantId == wash.TenantId && ids.Contains(e.ServiceId));
+    }
+
+    // Null when any of the services is unknown, inactive or another tenant's.
+    private async Task<Dictionary<Guid, Service>?> FindActiveServicesAsync(
+        List<WashExtraRequest> extras, Guid tenantId)
+    {
+        if (extras.Count == 0) return [];
+
+        var ids = extras.Select(e => e.ServiceId).Distinct().ToList();
+        var services = await db.Services
+            .Where(s => ids.Contains(s.Id) && s.TenantId == tenantId && s.IsActive)
+            .ToDictionaryAsync(s => s.Id);
+
+        return services.Count == ids.Count ? services : null;
+    }
+
+    // Adds the row, the new total and the audit row; the caller saves.
+    private void AddExtraRow(Wash wash, Guid extraId, Service service, Guid workerId)
+    {
+        var extra = new WashExtra
+        {
+            Id = extraId,
+            TenantId = wash.TenantId,
+            WashId = wash.Id,
+            ServiceId = service.Id,
+            PriceRsd = ToStoredPrice(service.PriceRsd),
+            AddedByWorkerId = workerId,
+            AddedAt = UtcNow(),
+        };
+        db.WashExtras.Add(extra);
+
+        var oldTotal = wash.ListPriceRsd;
+        wash.ListPriceRsd += extra.PriceRsd;
+
+        audit.Add(
+            nameof(Wash),
+            wash.Id,
+            "wash.extra_added",
+            oldValue: new { ListPriceRsd = oldTotal },
+            newValue: new { ExtraId = extra.Id, extra.ServiceId, extra.PriceRsd, wash.ListPriceRsd });
+    }
+
+    private static bool IsTakenExtraId(DbUpdateException ex) => ex.InnerException is PostgresException
+    {
+        SqlState: PostgresErrorCodes.UniqueViolation,
+        ConstraintName: "PK_WashExtras",
+    };
+
+    // Rounded to the column's scale before saving, so the audit row holds the stored value.
+    private static decimal ToStoredPrice(decimal price) => decimal.Round(price, 2, MidpointRounding.AwayFromZero);
 
     private async Task<(Worker? Worker, IActionResult? Denied)> GetActiveWorkerAsync(Guid tenantId)
     {

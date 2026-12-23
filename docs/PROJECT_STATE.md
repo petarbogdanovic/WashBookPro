@@ -310,7 +310,7 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
 | 8 | Terminal, prikaz dana: teme, strelice, kalendar, „Danas“, najmanje 56 px. | `frontend-dev` | `playwright test terminal-day` na 1280×800 i 800×1280, pa `design-reviewer` | ✅ |
 | 9 | Terminal, početak pranja: pločice, krugovi radnika, PIN, odjava posle 2 min. | `frontend-dev` | `playwright test wash-start`: dva radnika zaredom, svako pranje na pravo ime | ✅ |
 | 10 | Terminal, kraj: naplata, ispravka cene, „nije došao“, rad bez interneta (storno nije na terminalu, vidi odluke). | `frontend-dev` | `playwright test wash-finish`, sa prekidom mreže i bez duplikata | ✅ |
-| 11 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | u toku: odluke o B1–B3 su donete (2026-12-23), otvoren PR, čeka se CI |
+| 11 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | ✅ PR #2 spojen 2026-12-23, CI zelen |
 
 **Petrove odluke tokom sprinta (2026-12-22):**
 
@@ -428,7 +428,7 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
   - Ograničenja: stranica ne može da se otvori dok web server nije dostupan (nema service worker-a).
     Podaci se čuvaju od unosa PIN-a, ne tokom kucanja. Dve ispravke istog pranja u razmaku do 30 s:
     važi poslednja, a obe su u audit logu.
-- **Gate 11, u toku (2026-12-22):** bezbednosni pregled celog sprinta: nema kritičnih nalaza ni
+- **Gate 11 ✅ (2026-12-23):** bezbednosni pregled celog sprinta: nema kritičnih nalaza ni
   curenja između tenanta. Ispravljeno:
   - zaključavanje radnika zbog pogrešnog PIN-a upisuje `worker.locked` u audit log;
   - svako pranje vraća `lastCorrection`, a kartica prikazuje „Ispravka: ime, vreme“;
@@ -452,9 +452,12 @@ Sprintovi A2–A4 su odobreni jedan za drugim (2026-12-22). Grana je `sprint/A3`
 Polazno stanje: 487 backend testova, 126 Playwright testova. Svaki gate prolazi kroz hook i
 `reviewer`, a gate-ovi sa ekranima i kroz `design-reviewer`.
 
+**Petrove odluke (2026-12-23):** logo perionice se čuva u PostgreSQL bazi, do 200 KB po perionici.
+MinIO se uvodi kad bude više slika.
+
 | Gate | Zadatak | Agent | Gate komanda | Stanje |
 |---|---|---|---|---|
-| 1 | Usluga iz rezervacije se ne menja; dodavanje usluga na pranje, API. | backend-dev | `dotnet test --filter "FullyQualifiedName~WashExtra"` i pravi HTTP zahtevi | |
+| 1 | Usluga iz rezervacije se ne menja; dodavanje usluga na pranje, API. | backend-dev | `dotnet test --filter "FullyQualifiedName~WashExtra"` i pravi HTTP zahtevi | ✅ |
 | 2 | Isto na terminalu: usluga samo za čitanje, „+ Dodaj uslugu“, upozorenje na sledeću rezervaciju. | frontend-dev | `playwright test wash-extra wash-start wash-finish` | |
 | 3 | Radno vreme po danima i neradni dan; pranje u toku zauzima boks za online termine; B5, S4. | backend-dev | `dotnet test --filter "FullyQualifiedName~Availability\|FullyQualifiedName~OpeningHours"` | |
 | 4 | Dnevni presek iz `Wash`, stanje kase i POS zbir, pregled audit loga, API. | backend-dev | `dotnet test --filter "FullyQualifiedName~DailyReport\|FullyQualifiedName~CashCount"` | |
@@ -462,6 +465,17 @@ Polazno stanje: 487 backend testova, 126 Playwright testova. Svaki gate prolazi 
 | 6 | Podešavanja perionice, API: naziv, logo, boja, adresa, telefon, mapa. | backend-dev | `dotnet test --filter "FullyQualifiedName~TenantSettings"` | |
 | 7 | Podešavanja i QR kod u dashboardu; javna stranica i terminal sa podacima perionice; „undefined“ i „Car/Van“. | frontend-dev | `playwright test settings booking` | |
 | 8 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | |
+
+**Status po gate-ovima (A3):**
+
+- **Gate 1 ✅ (2026-12-23):** pranje iz rezervacije uvek ima rezervisanu uslugu (inače 409).
+  `POST /washes/{id}/extras` i `extras` uz naplatu dodaju usluge iz cenovnika uz PIN; cena je zbir.
+  Ista usluga ide na pranje samo jednom, jer se dodata ne briše. Migracija `AddWashExtras` samo
+  dodaje tabelu.
+  - Hook: `PASS`, 512/512 (487 + 25). Pravi HTTP zahtevi: 15/15, audit redovi ispravni.
+  - Izmenjeni postojeći testovi, nijedna provera nije oslabljena: `extras` u tačnom spisku polja;
+    priprema koristi rezervisanu uslugu; testovi izolacije i uloga pokrivaju novu tabelu i endpoint.
+  - Reviewer: `ODOBRENO`. Pravilo „samo jednom“ dodato je posle primedbe `design-reviewer`-a.
 
 ## Predlozi zadataka za naredne sprintove
 

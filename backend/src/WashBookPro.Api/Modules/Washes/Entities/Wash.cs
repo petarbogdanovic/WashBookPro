@@ -35,4 +35,5 @@ public class Wash : ITenantScoped
     public Service Service { get; set; } = null!;
     public Worker StartedBy { get; set; } = null!;
     public Worker? CompletedBy { get; set; }
+    public List<WashExtra> Extras { get; set; } = [];
 }

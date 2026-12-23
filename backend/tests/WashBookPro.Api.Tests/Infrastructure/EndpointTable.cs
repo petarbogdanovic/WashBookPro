@@ -122,6 +122,8 @@ public static class EndpointTable
         }),
         new("POST", "/washes/{id}/complete", Staff, Resource.Wash, NeedsPin: [Caller.Worker, Caller.Owner],
             Body: _ => new { paymentMethod = 0, priceRsd = 1000 }),
+        new("POST", "/washes/{id}/extras", Staff, Resource.Wash, NeedsPin: [Caller.Worker, Caller.Owner],
+            Body: t => new { id = Guid.NewGuid(), serviceId = t.Service }),
         new("PATCH", "/washes/{id}", Staff, Resource.Wash, NeedsPin: [Caller.Worker],
             Body: _ => new { paymentMethod = 1, priceRsd = 1, reason = "Intrusion" }),
         // [Authorize] admits any staff; the controller admits the owner's account only.

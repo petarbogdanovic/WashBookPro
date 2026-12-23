@@ -154,7 +154,9 @@ public sealed class TenantIsolationEndpointsTests(PostgresFixture fixture)
         foreach (var s in new[] { a, b })
         {
             await s.ReserveAsync();
-            await s.StartedAsync();
+            var wash = await s.StartedAsync();
+            var extra = await s.Data.CreateServiceAsync(s.Tenant.Id, 15);
+            Assert.Equal(HttpStatusCode.OK, (await s.AddExtraAsync(wash, extra.Id)).StatusCode);
         }
 
         var connectionString = await a.QueryAsync(db => Task.FromResult(db.Database.GetConnectionString()));

@@ -6,7 +6,14 @@ namespace WashBookPro.Api.Modules.Washes.Dtos;
 // the worker always comes from the token.
 public record StartWashRequest(Guid Id, Guid? ReservationId, Guid BayId, Guid ServiceId, string? PlateNumber);
 
-public record CompleteWashRequest(PaymentMethod? PaymentMethod, decimal? PriceRsd, string? PriceReason);
+public record CompleteWashRequest(
+    PaymentMethod? PaymentMethod, decimal? PriceRsd, string? PriceReason,
+    IReadOnlyList<WashExtraRequest?>? Extras = null);
+
+// The id is created by the client, so a repeated request adds the service once.
+public record WashExtraRequest(Guid Id, Guid ServiceId);
+
+public record WashExtraResponse(Guid Id, NamedRef Service, decimal PriceRsd, NamedRef AddedBy, DateTime AddedAt);
 
 public record VoidWashRequest(string? Reason);
 
@@ -34,4 +41,5 @@ public record WashResponse(
     NamedRef Service,
     NamedRef StartedBy,
     NamedRef? CompletedBy,
-    LastCorrection? LastCorrection);
+    LastCorrection? LastCorrection,
+    List<WashExtraResponse> Extras);

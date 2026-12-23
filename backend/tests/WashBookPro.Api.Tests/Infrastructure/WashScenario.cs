@@ -116,6 +116,9 @@ public sealed class WashScenario : IDisposable
         Guid id, int? paymentMethod = 0, decimal? priceRsd = 1000, string? priceReason = null) =>
         Client.PostAsJsonAsync($"/washes/{id}/complete", new { paymentMethod, priceRsd, priceReason }, Ct);
 
+    public Task<HttpResponseMessage> AddExtraAsync(Guid washId, Guid serviceId, Guid? extraId = null) =>
+        Client.PostAsJsonAsync($"/washes/{washId}/extras", new { id = extraId ?? Guid.NewGuid(), serviceId }, Ct);
+
     public async Task<List<JsonElement>> ListAsync(string date)
     {
         var response = await Client.GetAsync($"/washes?date={date}", Ct);

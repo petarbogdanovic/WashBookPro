@@ -44,7 +44,7 @@ public sealed class WashTests(PostgresFixture fixture)
         Assert.Equal(
             ["id", "reservationId", "plateNumber", "status", "startedAt", "completedAt", "listPriceRsd",
                 "priceRsd", "priceReason", "paymentMethod", "voidedAt", "voidReason", "bay", "service",
-                "startedBy", "completedBy", "lastCorrection"],
+                "startedBy", "completedBy", "lastCorrection", "extras"],
             body.EnumerateObject().Select(p => p.Name));
         Assert.Equal(id, body.GetProperty("id").GetGuid());
         Assert.Equal(0, body.GetProperty("status").GetInt32());
@@ -77,12 +77,10 @@ public sealed class WashTests(PostgresFixture fixture)
     {
         using var s = await ArrangeAsync();
         var reservation = await s.ReserveAsync(initial);
-        // Bay and service may differ from what was booked.
+        // The bay may differ from what was booked, the service may not.
         var otherBay = await s.Data.CreateBayAsync(s.Tenant.Id, "Boks 2");
-        var otherService = await s.Data.CreateServiceAsync(s.Tenant.Id, 60);
         var body = s.StartBody(reservationId: reservation.Id);
         body["bayId"] = otherBay.Id;
-        body["serviceId"] = otherService.Id;
 
         var started = await s.StartAsync(body);
 
