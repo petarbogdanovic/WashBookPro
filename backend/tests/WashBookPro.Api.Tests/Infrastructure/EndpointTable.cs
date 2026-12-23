@@ -31,6 +31,10 @@ public sealed record ApiEndpoint(
     Caller[]? NeedsPin = null)
 {
     public string Key => $"{Method} {Route}";
+
+    // The route with real values in its placeholders. The date is a past one, so a
+    // cash count can be saved for it.
+    public string PathFor(Guid id) => Route.Replace("{id}", id.ToString()).Replace("{date}", "2020-01-15");
 }
 
 // Adding an endpoint to the API fails RolesTests until it gets a row here.
@@ -108,6 +112,12 @@ public static class EndpointTable
         new("PUT", "/tenant/opening-hours", OwnerOnly, Body: _ => Enumerable.Range(1, 7)
             .Select(day => new { day, opensAt = "09:00", closesAt = "17:00" })
             .ToArray()),
+
+        // ---- daily report, cash count and audit ---------------------------------------
+        new("GET", "/reports/daily", OwnerOnly, Query: Date),
+        new("PUT", "/reports/daily/{date}/cash", OwnerOnly,
+            Body: _ => new { openingCashRsd = 5000, countedCashRsd = 6000 }),
+        new("GET", "/audit", OwnerOnly, Query: Date),
 
         // ---- workers and the terminal -----------------------------------------------
         new("GET", "/workers", OwnerOnly),

@@ -2,6 +2,7 @@ using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using WashBookPro.Api.Modules.Auth.Entities;
 using WashBookPro.Api.Modules.Customers.Entities;
+using WashBookPro.Api.Modules.Reports.Entities;
 using WashBookPro.Api.Modules.Tenants.Entities;
 using WashBookPro.Api.Modules.Washes.Entities;
 using WashBookPro.Api.Modules.Workers.Entities;
@@ -30,6 +31,7 @@ public class AppDbContext : DbContext
     public DbSet<Wash> Washes => Set<Wash>();
     public DbSet<WashExtra> WashExtras => Set<WashExtra>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<CashCount> CashCounts => Set<CashCount>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -141,6 +143,17 @@ public class AppDbContext : DbContext
             b.HasOne<Wash>().WithMany(w => w.Extras).HasForeignKey(e => e.WashId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(e => e.Service).WithMany().HasForeignKey(e => e.ServiceId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(e => e.AddedBy).WithMany().HasForeignKey(e => e.AddedByWorkerId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<CashCount>(b =>
+        {
+            b.HasKey(c => c.Id);
+            b.Property(c => c.OpeningCashRsd).HasPrecision(10, 2);
+            b.Property(c => c.CountedCashRsd).HasPrecision(10, 2);
+            b.Property(c => c.PosCardRsd).HasPrecision(10, 2);
+            b.Property(c => c.Note).HasMaxLength(CashCount.NoteMaxLength);
+            b.HasIndex(c => new { c.TenantId, c.Date }).IsUnique();
+            b.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<AuditLog>(b =>

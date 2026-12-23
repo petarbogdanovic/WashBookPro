@@ -334,7 +334,7 @@ public sealed class RolesTests(PostgresFixture fixture, CallerTokens tokens) : I
             _ => Guid.NewGuid(),
         };
         using var request = new HttpRequestMessage(
-            new HttpMethod(endpoint.Method), endpoint.Route.Replace("{id}", id.ToString()) + endpoint.Query);
+            new HttpMethod(endpoint.Method), endpoint.PathFor(id) + endpoint.Query);
         if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (endpoint.Method is "POST" or "PUT" or "PATCH")
         {

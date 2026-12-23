@@ -253,6 +253,48 @@ namespace WashBookPro.Api.Common.Persistence.Migrations
                     b.ToTable("CustomerAccounts");
                 });
 
+            modelBuilder.Entity("WashBookPro.Api.Modules.Reports.Entities.CashCount", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("CountedCashRsd")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal>("OpeningCashRsd")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<decimal?>("PosCardRsd")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<DateTime>("SavedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SavedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Date")
+                        .IsUnique();
+
+                    b.ToTable("CashCounts");
+                });
+
             modelBuilder.Entity("WashBookPro.Api.Modules.Tenants.Entities.Tenant", b =>
                 {
                     b.Property<Guid>("Id")
@@ -558,6 +600,15 @@ namespace WashBookPro.Api.Common.Persistence.Migrations
                     b.Navigation("Customer");
 
                     b.Navigation("Service");
+                });
+
+            modelBuilder.Entity("WashBookPro.Api.Modules.Reports.Entities.CashCount", b =>
+                {
+                    b.HasOne("WashBookPro.Api.Modules.Tenants.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("WashBookPro.Api.Modules.Tenants.Entities.TenantOpeningHours", b =>

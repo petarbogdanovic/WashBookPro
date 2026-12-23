@@ -11,6 +11,9 @@ const FIELDS: Record<string, string> = {
   paymentMethod: "plaćanje",
   priceReason: "obrazloženje cene",
   plateNumber: "tablica",
+  serviceName: "usluga",
+  bayName: "boks",
+  workerName: "radnik",
   status: "status",
   openingCashRsd: "početno stanje kase",
   countedCashRsd: "izbrojano u kasi",
@@ -56,18 +59,22 @@ const HEADLINES: Record<string, string> = {
 
 // "naplata pranja, cena 1.500 RSD, plaćanje Keš": no field names and no JSON.
 export function describe(item: AuditItem): string {
+  // An added service is named in the headline, not listed as one more change.
+  const extra = item.action === "wash.extra_added";
+  const added = extra ? item.changes.find((c) => c.field === "serviceName")?.new : null;
   const parts = item.changes
+    .filter((c) => !(extra && c.field === "serviceName"))
     .filter((c) => !HIDDEN.test(c.field))
     // The headline already says it.
     .filter((c) => !(c.field === "status" && item.action.startsWith("wash.")))
     // A correction repeats its reason as the reason of the price.
     .filter((c) => !(c.field === "priceReason" && (c.new === item.reason || c.new === null)))
     .map((c) =>
-      item.action === "wash.extra_added" && c.field === "priceRsd" && typeof c.new === "number"
+      extra && c.field === "priceRsd" && typeof c.new === "number"
         ? `cena dodatka ${formatRsd(c.new)}`
         : changeText(c, item.subject.type),
     );
-  const headline = HEADLINES[item.action] ?? "promena";
+  const headline = [HEADLINES[item.action] ?? "promena", typeof added === "string" ? added : null].filter(Boolean).join(" ");
   return parts.length ? `${headline}, ${parts.join(", ")}` : headline;
 }
 

@@ -718,6 +718,192 @@ test.describe("audit", () => {
   });
 });
 
+test.describe("audit changes as the server sends them", () => {
+  const change = (field: string, next: unknown, old: unknown = null) => ({ field, old, new: next });
+
+  test("names the service, bay and worker and leaves no field unnamed", async ({ page }) => {
+    const api = await mock(page);
+    api.audit = [
+      entry("1", {
+        action: "wash.started",
+        changes: [
+          change("bayName", "Boks 1"),
+          change("serviceName", "Spoljno pranje"),
+          change("plateNumber", "BG100AA"),
+          change("workerName", "Jovana"),
+          change("startedAt", at("08:00")),
+          change("listPriceRsd", 1500),
+          change("status", 0),
+        ],
+      }),
+      entry("2", {
+        action: "wash.extra_added",
+        changes: [change("serviceName", "Vosak"), change("priceRsd", 500), change("listPriceRsd", 2000, 1500)],
+      }),
+      entry("3", {
+        action: "wash.completed",
+        changes: [
+          change("status", 1, 0),
+          change("completedAt", at("08:40")),
+          change("workerName", "Marko"),
+          change("priceRsd", 1500),
+          change("paymentMethod", 1),
+        ],
+      }),
+      entry("4", {
+        action: "wash.voided",
+        actor: { kind: "owner", name: null },
+        changes: [change("status", 2, 1), change("voidedAt", at("09:00"))],
+        reason: "greška",
+      }),
+      entry("5", {
+        action: "cash.saved",
+        actor: { kind: "owner", name: null },
+        subject: { type: "CashCount", id: "c", label: "2. januar 2026." },
+        changes: [
+          change("date", "2026-01-02"),
+          change("openingCashRsd", 5000),
+          change("countedCashRsd", 6500),
+          change("posCardRsd", 0),
+          change("note", "sitniš"),
+        ],
+      }),
+    ];
+    await page.goto("/dashboard/audit");
+
+    const items = page.getByRole("list", { name: "Promene" }).getByRole("listitem");
+    await expect(items.nth(0)).toContainText(
+      "početak pranja, boks Boks 1, usluga Spoljno pranje, tablica BG100AA, radnik Jovana, ukupno po cenovniku 1.500 RSD.",
+    );
+    await expect(items.nth(1)).toContainText(
+      "dodata usluga Vosak, cena dodatka 500 RSD, ukupno po cenovniku 1.500 RSD → 2.000 RSD.",
+    );
+    await expect(items.nth(2)).toContainText("naplata pranja, radnik Marko, cena 1.500 RSD, plaćanje Kartica.");
+    await expect(items.nth(3)).toContainText("Vlasnik: storniranje pranja.");
+    await expect(items.nth(4)).toContainText("Kasa · 2. januar 2026.");
+    await expect(items.nth(4)).toContainText(
+      "početno stanje kase 5.000 RSD, izbrojano u kasi 6.500 RSD, zbir sa POS terminala 0 RSD, napomena sitniš.",
+    );
+    await expect(page.getByText("drugi podatak")).toHaveCount(0);
+  });
+});
+
+// The real API, read only: any write fails the test. Needs the running backend and
+// a fresh owner login.
+test.describe("real data", () => {
+  const PAST = "2026-01-02";
+  const rsd = (amount: number) => `${amount.toLocaleString("sr-Latn-RS")} RSD`;
+
+  async function pickDay(page: Page, date: string) {
+    const [year, month] = date.split("-").map(Number);
+    const [nowYear, nowMonth] = day().split("-").map(Number);
+    await page.locator('[aria-haspopup="dialog"]').click();
+    for (let i = (nowYear - year) * 12 + nowMonth - month; i > 0; i--) {
+      await button(dialog(page), "Prethodni mesec").click();
+    }
+    await dialog(page)
+      .locator(`[data-day="${date}"]:not([data-outside])`)
+      .getByRole("button")
+      .click();
+    await expect(dialog(page)).toBeHidden();
+  }
+
+  const answer = (page: Page, path: string) =>
+    page.waitForResponse((r) => r.url().includes(path) && r.request().method() === "GET" && r.ok());
+
+  test("the day and the history match what the API answers", async ({ page, context }) => {
+    const writes: string[] = [];
+    await page.route(/:8080\//, (route) => {
+      const request = route.request();
+      const method = request.method();
+      if (method === "GET" || method === "OPTIONS" || request.url().endsWith("/auth/refresh")) return route.continue();
+      writes.push(`${method} ${request.url()}`);
+      return route.abort();
+    });
+    // The refresh token rotates: the next run must get the new one.
+    let refreshed = false;
+    page.on("response", (r) => {
+      if (r.url().endsWith("/auth/refresh") && r.ok()) refreshed = true;
+    });
+
+    for (const size of SIZES) {
+      await page.setViewportSize(size);
+      for (const date of [TODAY, PAST]) {
+        const shot = (view: string) =>
+          page.screenshot({
+            path: `${SCREENS}/real-${view}-${date}-${size.width}x${size.height}.png`,
+            animations: "disabled",
+            fullPage: true,
+          });
+
+        const reportAnswer = answer(page, `/reports/daily?date=${date}`);
+        const washesAnswer = answer(page, `/washes?date=${date}`);
+        await page.goto("/dashboard/day");
+        if (date !== TODAY) await pickDay(page, date);
+        const report = await (await reportAnswer).json();
+        const washes = await (await washesAnswer).json();
+
+        const { totals } = report;
+        const figure = (label: string) => total(page).getByText(label, { exact: true }).locator("xpath=following-sibling::p");
+        await expect(figure("Broj pranja")).toHaveText(String(totals.count));
+        await expect(figure("Ukupno")).toHaveText(rsd(totals.revenueRsd));
+        await expect(figure("Keš")).toHaveText(rsd(totals.cashRsd));
+        await expect(figure("Kartica")).toHaveText(rsd(totals.cardRsd));
+        await expect(total(page)).toContainText(`U toku: ${totals.inProgressCount} · Stornirano: ${totals.voidedCount}`);
+        if (report.cash) {
+          await expect(outcome(page)).toContainText(
+            `U kasi treba: ${rsd(report.cash.expectedCashRsd)} · izbrojano: ${rsd(report.cash.countedCashRsd)}`,
+          );
+        } else {
+          await expect(outcome(page)).toContainText("Kasa još nije prebrojana");
+        }
+        const rows = (name: string) => section(page, name).getByRole("listitem");
+        await expect(rows("Obratite pažnju")).toHaveCount(report.attention.length);
+        await expect(rows("Po radnicima")).toHaveCount(report.byWorker.length);
+        for (const [i, w] of report.byWorker.entries()) {
+          await expect(rows("Po radnicima").nth(i)).toContainText(w.worker.name);
+          await expect(rows("Po radnicima").nth(i)).toContainText(rsd(w.revenueRsd));
+        }
+        await expect(rows("Po uslugama")).toHaveCount(report.byService.length);
+        for (const [i, s] of report.byService.entries()) {
+          await expect(rows("Po uslugama").nth(i)).toContainText(s.service.name);
+          await expect(rows("Po uslugama").nth(i)).toContainText(rsd(s.listRsd));
+        }
+        await expect(rows("Pranja tog dana")).toHaveCount(washes.length);
+        await shot("day");
+
+        let auditAnswer = answer(page, `/audit?date=${TODAY}`);
+        await page.goto("/dashboard/audit");
+        let audit = await (await auditAnswer).json();
+        if (date !== TODAY) {
+          auditAnswer = answer(page, `/audit?date=${date}`);
+          await pickDay(page, date);
+          audit = await (await auditAnswer).json();
+        }
+        const list = page.getByRole("list", { name: "Promene" });
+        if (audit.items.length) await expect(list.getByRole("listitem")).toHaveCount(audit.items.length);
+        else await expect(page.getByText("Nema važnih promena za izabrani dan.")).toBeVisible();
+        await shot("audit");
+        // Every change, not only the important ones.
+        auditAnswer = answer(page, `/audit?date=${date}&important=false`);
+        await page.getByLabel("Samo važno").uncheck();
+        const all = await (await auditAnswer).json();
+        if (all.items.length) await expect(list.getByRole("listitem")).toHaveCount(all.items.length);
+        await expect(page.getByText("drugi podatak")).toHaveCount(0);
+        await expect(page.getByText("(više podataka)")).toHaveCount(0);
+        await shot("audit-all");
+        console.log(
+          `${date} ${size.width}: washes ${washes.length}, total ${totals.revenueRsd}, attention ${report.attention.length}, ` +
+            `audit ${audit.items.length}/${all.items.length}, actions ${[...new Set(all.items.map((i: { action: string }) => i.action))]}`,
+        );
+      }
+    }
+
+    expect(writes).toEqual([]);
+    if (refreshed) await context.storageState({ path: ROLES.owner.state });
+  });
+});
+
 test.describe("owner reservations", () => {
   test("an API error is not an empty day", async ({ page }) => {
     const api = await mock(page);

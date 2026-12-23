@@ -1,5 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using WashBookPro.Api.Common.Email;
 using WashBookPro.Api.Modules.Reservations.Entities;
 using WashBookPro.Api.Modules.Tenants.Entities;
 using WashBookPro.Api.Tests.Infrastructure;
@@ -229,6 +232,39 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
         var body = await ReadCreateResponseAsync(response);
         Assert.False(body.EmailSent);
         Assert.NotNull(await _data.GetReservationAsync(body.Id));
+    }
+
+    // The real sender against a Resend that never answers: the booking answer waits
+    // only as long as the client's timeout.
+    [Fact]
+    public async Task Email_that_times_out_returns_201_with_emailSent_false()
+    {
+        var (tenant, bayA, _, service) = await ArrangeAsync();
+        using var factory = fixture.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+        {
+            services.AddTransient<IEmailService, ResendEmailService>();
+            services.AddHttpClient("Resend").ConfigurePrimaryHttpMessageHandler(() => new SilentHandler());
+        }));
+        using var client = factory.CreateClient();
+        var configured = factory.Services.GetRequiredService<IHttpClientFactory>().CreateClient("Resend");
+        Assert.Equal(TimeSpan.FromSeconds(8), configured.Timeout);
+
+        var response = await PostReservationAsync(client, ReservationBody(tenant.Slug, service.Id, bayA.Id, Nine));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var body = await ReadCreateResponseAsync(response);
+        Assert.False(body.EmailSent);
+        Assert.NotNull(await _data.GetReservationAsync(body.Id));
+    }
+
+    private sealed class SilentHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("unreachable");
+        }
     }
 
     [Fact]

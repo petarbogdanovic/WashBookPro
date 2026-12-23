@@ -6,6 +6,8 @@ using Microsoft.Extensions.DependencyInjection;
 using WashBookPro.Api.Common.Persistence;
 using WashBookPro.Api.Modules.Reservations.Entities;
 using WashBookPro.Api.Modules.Tenants.Entities;
+using WashBookPro.Api.Modules.Washes.Entities;
+using WashBookPro.Api.Modules.Workers.Entities;
 using WashBookPro.Api.Tests.Infrastructure;
 using Xunit;
 
@@ -105,6 +107,10 @@ public sealed class TenantIsolationReservationsTests(PostgresFixture fixture)
             At(13, 0), At(13, 30), ReservationStatus.Cancelled);
         await _data.CreateReservationAsync(a.Tenant.Id, a.Bay.Id, a.Service.Id,
             At(11, 0), At(11, 30), ReservationStatus.Completed);
+        // Completed work and money come from the washes: one for A, two for B.
+        await ChargedWashAsync(a.Tenant.Id, a.Bay.Id, a.Service.Id, At(11, 0));
+        await ChargedWashAsync(b.Tenant.Id, b.Bay.Id, b.Service.Id, At(11, 0));
+        await ChargedWashAsync(b.Tenant.Id, b.Bay.Id, b.Service.Id, At(12, 0));
 
         using var client = fixture.Factory.CreateClient();
         await AuthenticateAsync(client, a, "Owner");
@@ -290,6 +296,26 @@ public sealed class TenantIsolationReservationsTests(PostgresFixture fixture)
     {
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         return json.RootElement.EnumerateArray().Select(e => e.GetProperty("id").GetGuid()).ToList();
+    }
+
+    // A wash charged at 1000 RSD on that instant, written directly.
+    private async Task ChargedWashAsync(Guid tenantId, Guid bayId, Guid serviceId, DateTime completedAt)
+    {
+        var worker = new Worker
+        {
+            Id = Guid.NewGuid(), TenantId = tenantId, Name = "Seed worker " + Guid.NewGuid().ToString("N")[..8],
+            PinHash = "unused", CreatedAt = DateTimeOffset.UtcNow,
+        };
+        using var scope = fixture.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Workers.Add(worker);
+        db.Washes.Add(new Wash
+        {
+            Id = Guid.NewGuid(), TenantId = tenantId, BayId = bayId, ServiceId = serviceId, PlateNumber = "NS123AB",
+            StartedByWorkerId = worker.Id, StartedAt = completedAt, CompletedByWorkerId = worker.Id,
+            CompletedAt = completedAt, ListPriceRsd = 1000, PriceRsd = 1000, PaymentMethod = PaymentMethod.Cash,
+        });
+        await db.SaveChangesAsync();
     }
 
     private static DateTime At(int hour, int minute) =>

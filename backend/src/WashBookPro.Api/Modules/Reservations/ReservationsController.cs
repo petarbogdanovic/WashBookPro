@@ -708,35 +708,39 @@ public partial class ReservationsController : ControllerBase
         var nextMonthStart = TimeZoneInfo.ConvertTimeToUtc(monthFirstDay.AddMonths(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified), BelgradeTimeZone);
 
         var todayReservations = await _db.Reservations
-            .Include(r => r.Service)
             .Where(r => r.StartsAt >= dayStart && r.StartsAt < nextDayStart)
             .ToListAsync();
 
-        var monthReservations = await _db.Reservations
-            .Include(r => r.Service)
-            .Where(r => r.StartsAt >= monthStart && r.StartsAt < nextMonthStart)
-            .ToListAsync();
+        var monthTotal = await _db.Reservations
+            .CountAsync(r => r.StartsAt >= monthStart && r.StartsAt < nextMonthStart);
 
-        var todayCompleted = todayReservations.Where(r => r.Status == ReservationStatus.Completed);
-        var monthCompleted = monthReservations.Where(r => r.Status == ReservationStatus.Completed);
+        // Completed work and money come from the washes (ADR-032), by the day of completion.
+        var todayWashes = await CompletedWashTotalsAsync(dayStart, nextDayStart);
+        var monthWashes = await CompletedWashTotalsAsync(monthStart, nextMonthStart);
 
         return Ok(new
         {
             today = new
             {
                 total = todayReservations.Count,
-                completed = todayCompleted.Count(),
+                completed = todayWashes.Count,
                 cancelled = todayReservations.Count(r => r.Status == ReservationStatus.Cancelled),
                 pending = todayReservations.Count(r => r.Status == ReservationStatus.Pending),
-                revenueRsd = todayCompleted.Sum(r => r.Service.PriceRsd)
+                revenueRsd = todayWashes.RevenueRsd
             },
             month = new
             {
-                total = monthReservations.Count,
-                completed = monthCompleted.Count(),
-                revenueRsd = monthCompleted.Sum(r => r.Service.PriceRsd)
+                total = monthTotal,
+                completed = monthWashes.Count,
+                revenueRsd = monthWashes.RevenueRsd
             }
         });
+    }
+
+    private async Task<(int Count, decimal RevenueRsd)> CompletedWashTotalsAsync(DateTime from, DateTime to)
+    {
+        var washes = _db.Washes.Where(w => w.VoidedAt == null && w.CompletedAt >= from && w.CompletedAt < to);
+        return (await washes.CountAsync(), await washes.SumAsync(w => w.PriceRsd ?? 0));
     }
 
     private async Task<Tenant?> ResolveTenantAsync(string tenantSlug)

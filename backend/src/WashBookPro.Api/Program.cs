@@ -114,6 +114,8 @@ builder.Services
 builder.Services.AddHttpClient("Resend", client =>
 {
     client.BaseAddress = new Uri("https://api.resend.com/");
+    // The booking answer waits for the email; a slow one counts as not sent.
+    client.Timeout = TimeSpan.FromSeconds(8);
     client.DefaultRequestHeaders.Authorization = 
         new System.Net.Http.Headers.AuthenticationHeaderValue(
             "Bearer", builder.Configuration["Resend:ApiKey"]);

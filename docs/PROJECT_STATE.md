@@ -461,7 +461,7 @@ prvobitnog plana, na Petrov zahtev).
 | 1 | Usluga iz rezervacije se ne menja; dodavanje usluga na pranje, API. | backend-dev | `dotnet test --filter "FullyQualifiedName~WashExtra"` i pravi HTTP zahtevi | ✅ |
 | 2 | Isto na terminalu: usluga samo za čitanje, „+ Dodaj uslugu“, upozorenje na sledeću rezervaciju. | frontend-dev | `playwright test wash-extra wash-start wash-finish` | ✅ |
 | 3 | Radno vreme po danima i neradni dan; pranje u toku zauzima boks za online termine; B5, S4. | backend-dev | `dotnet test --filter "FullyQualifiedName~Availability\|FullyQualifiedName~OpeningHours"` | ✅ |
-| 4 | Dnevni presek iz `Wash`, stanje kase i POS zbir, pregled audit loga, API. | backend-dev | `dotnet test --filter "FullyQualifiedName~DailyReport\|FullyQualifiedName~CashCount"` | |
+| 4 | Dnevni presek iz `Wash`, stanje kase i POS zbir, pregled audit loga, API. | backend-dev | `dotnet test --filter "FullyQualifiedName~DailyReport\|FullyQualifiedName~CashCount"` | ✅ |
 | 5 | Dashboard: pregled dana, kasa i razlike, audit log, storno (vlasnik), nalaz B. | frontend-dev | `playwright test owner-day` | ✅, sa pravim API-jem proveriti u Gate 4 |
 | 5a | Zakazivanje na terminalu nudi samo slobodne termine (Petar, 2026-12-23: nudilo je i zauzete); dugme „Zakaži termin“; poruke na srpskom. | frontend-dev | `playwright test phone-booking terminal-day` | ✅ |
 | 5b | Svetla i tamna tema u dashboardu (sunce i mesec, kao na terminalu); boje svih ekrana dashboarda prelaze na `--wb-*` tokene. | frontend-dev | `playwright test dashboard-theme owner-day workers` | ✅ |
@@ -506,6 +506,16 @@ prvobitnog plana, na Petrov zahtev).
   - Reviewer: tri važna nalaza (zastareli zbirovi, zaglavljeno učitavanje, gubitak unosa pri kasnom
     odgovoru); `design-reviewer`: četiri važne primedbe. Ispravljeno, zatim oba `ODOBRENO`.
   - Prihvaćeno: prelazak na drugi dan strelicama odbacuje nesačuvan unos kase bez pitanja.
+- **Gate 4 ✅ (2026-12-23):** dnevni presek (`GET /reports/daily`), kasa (`PUT /reports/daily/{date}/cash`)
+  i istorija promena (`GET /audit`), samo za vlasnika. Izveštaj se čita iz jednog trenutka baze.
+  Statistika prihod i broj završenih uzima iz `Wash`. Slanje mejla ima rok od 8 sekundi.
+  - Hook: `PASS`, 648/648 (592 + 56). Migracija samo dodaje tabelu `CashCounts`.
+  - Pravi HTTP zahtevi: zbirovi pre i posle naplate, ispravke i storna se slažu, radnik dobija 403.
+    `owner-day` 28/28, uz test koji ekran poredi sa pravim API-jem.
+  - Izmenjena je samo priprema postojećih testova izolacije (prava pranja umesto rezervacija), uz
+    dodatnu proveru `revenueRsd == 0`.
+  - Reviewer: jedan važan nalaz (test izolacije više ne bi uhvatio curenje) i jedan sitan;
+    ispravljeno, zatim `ODOBRENO`.
 - **Gate 5b ✅ (2026-12-23):** svetla i tamna tema u dashboardu (sunce i mesec u zaglavlju), odvojeno
   od terminala; podrazumevana je svetla. Svi ekrani dashboarda koriste `--wb-*` tokene, a rezervacije i
   usluge su na telefonu složene u redove. Uz to: srpski nazivi u formi za uslugu i jasna greška sa
