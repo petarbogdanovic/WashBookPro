@@ -217,6 +217,75 @@ test("a booking ends with how to cancel it, and the data notice is one tap away"
   expect(context.pages()).toHaveLength(1);
 });
 
+const NAME_ERROR =
+  "Ime ne sme da sadrži „/“, „:“, „@“, „www.“ ni tačku iza koje odmah slede slova (kao u „sajt.com“). Posle tačke ostavite razmak.";
+const PLATE_ERROR =
+  "Tablica ne sme da sadrži „/“, „:“, „@“, „www.“ ni tačku iza koje odmah slede slova. Unesite samo registarsku oznaku.";
+
+test("a refused booking says why and leads back to what was typed", async ({ page }) => {
+  await mockApi(page);
+  let body: object | undefined = { error: "Server kaže: <b>proverite ime</b>." };
+  await page.route(`${API}/reservations`, (route) => {
+    if (route.request().method() === "OPTIONS") return route.fallback();
+    return route.fulfill({ status: 400, json: body, body: body ? undefined : "", headers: CORS });
+  });
+  await open(page);
+  await page.getByRole("button", { name: /Kombi — obično pranje/ }).click();
+  await dayCell(page, "2026-12-28").click();
+  await times(page).click();
+  await fillCustomer(page, "Marko Marković", "marko@example.com");
+  await page.getByRole("button", { name: "Dalje" }).click();
+  await page.getByRole("button", { name: "Potvrdi rezervaciju" }).click();
+
+  // Shown as text, not as markup.
+  await expect(page.getByText("Server kaže: <b>proverite ime</b>.")).toBeVisible();
+  await expect(page.getByText("Greška pri slanju rezervacije")).toHaveCount(0);
+  await page.getByRole("button", { name: "Izmeni podatke" }).click();
+  await expect(field(page, "Ime i prezime")).toHaveValue("Marko Marković");
+  await expect(field(page, "Telefon")).toHaveValue("+381601234567");
+  await expect(field(page, "Email")).toHaveValue("marko@example.com");
+
+  body = undefined;
+  await page.getByRole("button", { name: "Dalje" }).click();
+  await page.getByRole("button", { name: "Potvrdi rezervaciju" }).click();
+  await expect(page.getByText("Greška pri slanju rezervacije. Pokušajte ponovo.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Izmeni podatke" })).toHaveCount(0);
+});
+
+test("a name or a plate with a link or an address does not go on", async ({ page }) => {
+  const api = await mockApi(page);
+  await open(page);
+  await page.getByRole("button", { name: /Kombi — obično pranje/ }).click();
+  await dayCell(page, "2026-12-28").click();
+  await times(page).click();
+  await fillCustomer(page, "Marko Marković", "marko@example.com");
+  const next = page.getByRole("button", { name: "Dalje" });
+
+  for (const name of ["a/b", "Marko: 1", "marko@example.com", "WWW.primer.rs", "evil.com"]) {
+    await field(page, "Ime i prezime").fill(name);
+    await expect(page.getByText(NAME_ERROR).filter({ visible: true })).toBeVisible();
+    await expect(next).toBeDisabled();
+  }
+  for (const name of ["Petar ml.", "Firma d.o.o.", "Marko Marković"]) {
+    await field(page, "Ime i prezime").fill(name);
+    await expect(page.getByText(NAME_ERROR)).toHaveCount(0);
+    await expect(next).toBeEnabled();
+  }
+
+  const plate = field(page, "Registarska tablica");
+  for (const value of ["evil.com", "a/b", "www.x"]) {
+    await plate.fill(value);
+    await expect(page.getByText(PLATE_ERROR).filter({ visible: true })).toBeVisible();
+    await expect(next).toBeDisabled();
+  }
+  for (const value of ["BG 123-AB", "Petar ml.", "d.o.o.", ""]) {
+    await plate.fill(value);
+    await expect(page.getByText(PLATE_ERROR)).toHaveCount(0);
+    await expect(next).toBeEnabled();
+  }
+  expect(api.sent).toHaveLength(0);
+});
+
 test("a made-up success link confirms nothing", async ({ page }) => {
   await mockApi(page);
   await page.setViewportSize(PHONE);

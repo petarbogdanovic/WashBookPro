@@ -403,6 +403,89 @@ public sealed class DailyReportTests(PostgresFixture fixture)
         Assert.Equal((1m, 2m, 900m), (month.Money("total"), month.Money("completed"), month.Money("revenueRsd")));
     }
 
+    [Fact]
+    public async Task A_reservation_whose_time_passed_without_a_wash_or_a_no_show_is_unresolved()
+    {
+        using var d = await OwnerDay.CreateAsync(fixture);
+        var pending = await ReserveAsync(d, "2030-01-15T06:00:00Z", status: ReservationStatus.Pending);
+        var confirmed = await ReserveAsync(d, "2030-01-15T06:30:00Z", plate: "BG222BB");
+        var voided = await ReserveAsync(d, "2030-01-15T07:00:00Z");
+        var finished = await ReserveAsync(d, "2030-01-15T07:30:00Z");
+        var running = await ReserveAsync(d, "2030-01-15T08:00:00Z");
+        var noShow = await ReserveAsync(d, "2030-01-15T08:30:00Z");
+        await ReserveAsync(d, "2030-01-15T08:45:00Z", status: ReservationStatus.Cancelled);
+        // Ends at 12:00, and later than that.
+        var ending = await ReserveAsync(d, "2030-01-15T11:30:00Z");
+        await ReserveAsync(d, "2030-01-15T15:00:00Z");
+
+        var wash = await d.StartAsync("2030-01-15T09:00:00Z", reservationId: voided.Id);
+        await d.CompleteAsync(wash);
+        await d.VoidAsync("2030-01-15T09:05:00Z", wash, "greška");
+        await d.CompleteAsync(await d.StartAsync("2030-01-15T09:10:00Z", reservationId: finished.Id));
+        await d.StartAsync("2030-01-15T09:20:00Z", reservationId: running.Id);
+        d.Clock.Set("2030-01-15T09:30:00Z");
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await d.S.Client.PostAsync($"/reservations/{noShow.Id}/no-show", null, Ct)).StatusCode);
+        // The list price of today, not of the day it was booked.
+        await d.S.ExecuteAsync(db =>
+            db.Services.IgnoreQueryFilters().Single(x => x.Id == d.S.Service.Id).PriceRsd = 3000);
+
+        d.Clock.Set("2030-01-15T12:00:00Z");
+        var items = Unresolved(await d.ReportAsync(Day));
+
+        Assert.Equal([pending.Id, confirmed.Id, voided.Id], items.Select(i => i.GetProperty("reservationId").GetGuid()));
+        var customer = await d.S.QueryAsync(db =>
+            db.Customers.IgnoreQueryFilters().SingleAsync(c => c.Id == confirmed.CustomerId, Ct));
+        var item = items[1];
+        Assert.Equal("2030-01-15T06:30:00Z", item.Text("at"));
+        Assert.Equal(JsonValueKind.Null, item.GetProperty("washId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, item.GetProperty("worker").ValueKind);
+        Assert.Equal("BG222BB", item.Text("plateNumber"));
+        Assert.Equal((customer.Name, customer.Phone), (item.Text("customerName"), item.Text("customerPhone")));
+        Assert.Equal(
+            "Termin u 07:30. Usluga: Test service, 3.000 RSD. Nema pranja ni „Nije došao“.", item.Text("text"));
+
+        d.Clock.Set("2030-01-15T12:00:01Z");
+        Assert.Equal(
+            ending.Id, Unresolved(await d.ReportAsync(Day))[^1].GetProperty("reservationId").GetGuid());
+    }
+
+    [Theory]
+    // Winter, the clock going forward (23 hours) and back (25 hours).
+    [InlineData("2030-01-15", "2030-01-14T23:00:00Z", "2030-01-15T22:59:00Z", "2030-01-14T22:59:00Z", "2030-01-15T23:00:00Z")]
+    [InlineData("2030-03-31", "2030-03-30T23:00:00Z", "2030-03-31T21:59:00Z", "2030-03-30T22:59:00Z", "2030-03-31T22:00:00Z")]
+    [InlineData("2030-10-27", "2030-10-26T22:00:00Z", "2030-10-27T22:59:00Z", "2030-10-26T21:59:00Z", "2030-10-27T23:00:00Z")]
+    public async Task An_unresolved_reservation_belongs_to_the_Belgrade_day_of_its_slot(
+        string date, string first, string last, string dayBefore, string dayAfter)
+    {
+        using var d = await OwnerDay.CreateAsync(fixture);
+        foreach (var startsAt in new[] { dayBefore, first, last, dayAfter })
+            await ReserveAsync(d, startsAt);
+        d.Clock.Set("2030-11-01T00:00:00Z");
+
+        var items = Unresolved(await d.ReportAsync(date));
+
+        Assert.Equal([first, last], items.Select(i => i.Text("at")));
+        Assert.Equal(["Termin u 00:00", "Termin u 23:59"], items.Select(i => i.Text("text")!.Split('.')[0]));
+    }
+
+    [Fact]
+    public async Task Another_tenants_unresolved_reservation_is_not_flagged()
+    {
+        using var a = await OwnerDay.CreateAsync(fixture);
+        using var b = await OwnerDay.CreateAsync(fixture);
+        var foreign = await ReserveAsync(b, "2030-01-15T06:00:00Z");
+        a.Clock.Set("2030-01-15T12:00:00Z");
+        b.Clock.Set("2030-01-15T12:00:00Z");
+
+        Assert.Empty((await a.ReportAsync(Day)).Items("attention"));
+        Assert.Equal(
+            foreign.Id, Assert.Single(Unresolved(await b.ReportAsync(Day))).GetProperty("reservationId").GetGuid());
+    }
+
+    private static List<JsonElement> Unresolved(JsonElement report) =>
+        report.Items("attention").Where(i => i.Text("kind") == "reservation_unresolved").ToList();
+
     private static async Task<Reservation> ReserveAsync(
         OwnerDay d, string startsAt, string? plate = null, ReservationStatus status = ReservationStatus.Confirmed)
     {

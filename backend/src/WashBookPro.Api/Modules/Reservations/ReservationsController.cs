@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc;
 using WashBookPro.Api.Common.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -26,6 +27,16 @@ public partial class ReservationsController : ControllerBase
     // pure wash duration) and not part of the overlap check — it only spaces out
     // candidate slot starts in GetAvailability's loop.
     private const int SlotBufferMinutes = 15;
+
+    // The name and the plate of a public booking go into an email sent to an address the
+    // visitor typed, so neither may carry a link or an address. See LooksLikeLink.
+    private static readonly string[] LinkParts = ["/", ":", "@", "www."];
+
+    private const string LinkInNameError =
+        "Ime ne sme da sadrži „/“, „:“, „@“, „www.“ ni tačku iza koje odmah slede slova (kao u „sajt.com“). Posle tačke ostavite razmak.";
+
+    private const string LinkInPlateError =
+        "Tablica ne sme da sadrži „/“, „:“, „@“, „www.“ ni tačku iza koje odmah slede slova. Unesite samo registarsku oznaku.";
 
     // Far above any valid booking body.
     private const int BookingBodyLimit = 16 * 1024;
@@ -357,6 +368,14 @@ public partial class ReservationsController : ControllerBase
         }
     }
 
+    private static bool LooksLikeLink(string value) =>
+        LinkParts.Any(part => value.Contains(part, StringComparison.OrdinalIgnoreCase))
+        || DomainEnding().IsMatch(value);
+
+    // A dot followed at once by two letters, as in "evil.com".
+    [GeneratedRegex(@"\.\p{L}{2,}")]
+    private static partial Regex DomainEnding();
+
     // POST /reservations — public, guest/customer booking
     [HttpPost]
     [AllowAnonymous]
@@ -371,9 +390,16 @@ public partial class ReservationsController : ControllerBase
         if (!TryNormalizeToUtc(request.StartsAt, out var startsAtUtc))
             return BadRequest("startsAt must include a timezone offset (e.g. \"2026-12-15T08:00:00Z\")");
 
+        // Also for a known phone number: the email greets the name sent here.
+        if (LooksLikeLink(request.CustomerName))
+            return BadRequest(new { error = LinkInNameError });
+
         var plateNumber = string.IsNullOrWhiteSpace(request.PlateNumber)
             ? null
             : request.PlateNumber.Trim().ToUpperInvariant();
+
+        if (plateNumber is not null && LooksLikeLink(plateNumber))
+            return BadRequest(new { error = LinkInPlateError });
 
         var result = await CreateReservationCoreAsync(
             tenantId: tenant.Id,

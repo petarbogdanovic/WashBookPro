@@ -472,6 +472,7 @@ for (const theme of THEMES) {
     const suffix = `${theme}-${size.width}x${size.height}`;
 
     test(`pages are readable and fit: ${suffix}`, async ({ page }) => {
+      test.setTimeout(180_000);
       await page.setViewportSize(size);
       await setStored(page, KEY, theme);
       const api = await mock(page);

@@ -37,7 +37,8 @@ internal static class DailyAttention
         NamedRef? CompletedBy,
         List<ExtraRow> Extras);
 
-    public static async Task<List<AttentionItem>> BuildAsync(AppDbContext db, DateTime start, DateTime end)
+    public static async Task<List<AttentionItem>> BuildAsync(
+        AppDbContext db, DateTime start, DateTime end, DateTime now)
     {
         // The washes of the day (completed, or else started, on it) and those still open.
         var washes = await SelectWashes(db.Washes.Where(w =>
@@ -117,6 +118,7 @@ internal static class DailyAttention
 
         await AddPlateDifferencesAsync(db, washes.Values.Where(w => w.VoidedAt == null && OfTheDay(w)), AddWash);
         await AddReservationsAsync(db, start, end, items);
+        await AddUnresolvedAsync(db, start, end, now, items);
 
         return items.OrderBy(i => i.At).ThenBy(i => i.Kind).ThenBy(i => i.WashId ?? i.ReservationId).ToList();
     }
@@ -207,7 +209,6 @@ internal static class DailyAttention
             // A cancellation without a known time, or before the start, is not suspicious.
             if (cancelled && !(change?.At > r.StartsAt)) continue;
 
-            var term = BelgradeDay.ToLocal(r.StartsAt).ToString("HH:mm", CultureInfo.InvariantCulture);
             items.Add(new AttentionItem(
                 cancelled ? "cancelled_after_start" : "no_show",
                 change?.At ?? r.StartsAt,
@@ -217,9 +218,45 @@ internal static class DailyAttention
                 r.CustomerName,
                 r.CustomerPhone,
                 change?.Worker,
-                $"Termin u {term}. Usluga: {r.ServiceName}."));
+                $"Termin u {Term(r.StartsAt)}. Usluga: {r.ServiceName}."));
         }
     }
+
+    // Reservations of the day whose time is over with nothing to show for it: no wash that
+    // counts and nobody marked the customer as not arrived.
+    private static async Task AddUnresolvedAsync(
+        AppDbContext db, DateTime start, DateTime end, DateTime now, List<AttentionItem> items)
+    {
+        var reservations = await db.Reservations
+            .Where(r => r.StartsAt >= start && r.StartsAt < end && r.EndsAt < now
+                && (r.Status == ReservationStatus.Pending || r.Status == ReservationStatus.Confirmed)
+                && !db.Washes.Any(w => w.ReservationId == r.Id && w.VoidedAt == null))
+            .Select(r => new
+            {
+                r.Id,
+                r.StartsAt,
+                r.PlateNumber,
+                CustomerName = r.Customer.Name,
+                CustomerPhone = r.Customer.Phone,
+                ServiceName = r.Service.Name,
+                r.Service.PriceRsd,
+            })
+            .ToListAsync();
+
+        items.AddRange(reservations.Select(r => new AttentionItem(
+            "reservation_unresolved",
+            r.StartsAt,
+            null,
+            r.Id,
+            r.PlateNumber,
+            r.CustomerName,
+            r.CustomerPhone,
+            null,
+            $"Termin u {Term(r.StartsAt)}. Usluga: {r.ServiceName}, {Money(r.PriceRsd)} RSD. Nema pranja ni „Nije došao“.")));
+    }
+
+    private static string Term(DateTime startsAt) =>
+        BelgradeDay.ToLocal(startsAt).ToString("HH:mm", CultureInfo.InvariantCulture);
 
     // The audit row holds only what changed.
     private static string CorrectionText(AuditLog row)

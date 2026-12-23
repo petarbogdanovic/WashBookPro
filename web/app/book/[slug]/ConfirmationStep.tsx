@@ -2,7 +2,12 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { createReservation, ReservationConflictError, ReservationRateLimitError } from "@/lib/booking-api";
+import {
+    createReservation,
+    ReservationConflictError,
+    ReservationRateLimitError,
+    ReservationRejectedError,
+} from "@/lib/booking-api";
 import { formatDateSr, formatTimeSr } from "@/lib/date-format";
 import { BookingAction, BookingState } from "./bookingReducer";
 import { parseLocalDateString } from "./DateTimeStep";
@@ -19,17 +24,20 @@ interface Props {
 // filled in later steps) we don't show a bare error here: dispatch SLOT_TAKEN, which
 // sends them back to step 2 with the stale slot cleared and a fresh availability
 // fetch triggered (see availabilityRefreshToken in bookingReducer.ts) — everything
-// else they typed survives. Any other failure (validation/network/500) is a plain
-// inline message on this step; nothing in the state needs to change for those.
+// else they typed survives. A 400 with a message shows it, with a way back to the
+// customer's data. Any other failure (network/500) is a plain inline message.
 export function ConfirmationStep({ slug, state, dispatch }: Props) {
     const router = useRouter();
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // The server refused what was typed, so the way back is offered with the message.
+    const [rejected, setRejected] = useState(false);
 
     const handleConfirm = async () => {
         if (!state.slot || !state.serviceId) return;
         setSubmitting(true);
         setError(null);
+        setRejected(false);
         try {
             const result = await createReservation({
                 tenantSlug: slug,
@@ -62,6 +70,12 @@ export function ConfirmationStep({ slug, state, dispatch }: Props) {
             }
             if (err instanceof ReservationRateLimitError) {
                 setError("Previše pokušaja rezervacije. Pokušajte ponovo za nekoliko minuta.");
+                setSubmitting(false);
+                return;
+            }
+            if (err instanceof ReservationRejectedError) {
+                setError(err.message);
+                setRejected(true);
                 setSubmitting(false);
                 return;
             }
@@ -129,7 +143,19 @@ export function ConfirmationStep({ slug, state, dispatch }: Props) {
                 )}
             </dl>
 
-            {error && <p className="text-sm text-[var(--wb-danger)]">{error}</p>}
+            {error && (
+                <div role="alert" className="text-sm">
+                    <p className="text-[var(--wb-danger)]">{error}</p>
+                    {rejected && (
+                        <button
+                            onClick={() => dispatch({ type: "JUMP_TO_STEP", step: 3 })}
+                            className="mt-1 font-semibold text-[var(--wb-accent)] underline"
+                        >
+                            Izmeni podatke
+                        </button>
+                    )}
+                </div>
+            )}
 
             <div className="flex items-center gap-3 pt-2">
                 <button

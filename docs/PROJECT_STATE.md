@@ -1,9 +1,9 @@
 # PROJECT_STATE.md — WashBookPro
 
-**Poslednje ažuriranje:** 2026-12-22
+**Poslednje ažuriranje:** 2026-12-23
 **Aktivan developer:** Solo (Petar Bogdanović)
-**Trenutna faza:** Faza A, Sprint A2 (23. – 27. dec 2026). Završeni su A1 (kod),
-`pilot-tenant-isolation` i `t2-staff-email` (88/88 testova, provereno 2026-12-22).
+**Trenutna faza:** Faza A. A2 je spojen, A3 je u PR-u i čeka tri Petrove odluke (vidi A3, Gate 8),
+a sledi A4. Testovi 2026-12-23: backend 756/756, Playwright 253/253.
 Sprintovi A2, A3 i A4 su odobreni da idu jedan za drugim (Petar, 2026-12-22).
 Cilj je Kapija A → B do 10. januara 2027.
 
@@ -462,12 +462,12 @@ prvobitnog plana, na Petrov zahtev).
 | 2 | Isto na terminalu: usluga samo za čitanje, „+ Dodaj uslugu“, upozorenje na sledeću rezervaciju. | frontend-dev | `playwright test wash-extra wash-start wash-finish` | ✅ |
 | 3 | Radno vreme po danima i neradni dan; pranje u toku zauzima boks za online termine; B5, S4. | backend-dev | `dotnet test --filter "FullyQualifiedName~Availability\|FullyQualifiedName~OpeningHours"` | ✅ |
 | 4 | Dnevni presek iz `Wash`, stanje kase i POS zbir, pregled audit loga, API. | backend-dev | `dotnet test --filter "FullyQualifiedName~DailyReport\|FullyQualifiedName~CashCount"` | ✅ |
-| 5 | Dashboard: pregled dana, kasa i razlike, audit log, storno (vlasnik), nalaz B. | frontend-dev | `playwright test owner-day` | ✅, sa pravim API-jem proveriti u Gate 4 |
+| 5 | Dashboard: pregled dana, kasa i razlike, audit log, storno (vlasnik), nalaz B. | frontend-dev | `playwright test owner-day` | ✅ |
 | 5a | Zakazivanje na terminalu nudi samo slobodne termine (Petar, 2026-12-23: nudilo je i zauzete); dugme „Zakaži termin“; poruke na srpskom. | frontend-dev | `playwright test phone-booking terminal-day` | ✅ |
 | 5b | Svetla i tamna tema u dashboardu (sunce i mesec, kao na terminalu); boje svih ekrana dashboarda prelaze na `--wb-*` tokene. | frontend-dev | `playwright test dashboard-theme owner-day workers` | ✅ |
 | 6 | Podešavanja perionice, API: naziv, logo, boja, adresa, telefon, mapa. | backend-dev | `dotnet test --filter "FullyQualifiedName~TenantSettings"` | ✅ osim javne boje i logoa |
 | 7 | Podešavanja i QR kod u dashboardu; javna stranica i terminal sa podacima perionice; „undefined“ i „Car/Van“. | frontend-dev | `playwright test settings booking` | ✅ |
-| 8 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | |
+| 8 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | delimično, čeka Petra |
 
 **Status po gate-ovima (A3):**
 
@@ -506,6 +506,21 @@ prvobitnog plana, na Petrov zahtev).
   - Reviewer: tri važna nalaza (zastareli zbirovi, zaglavljeno učitavanje, gubitak unosa pri kasnom
     odgovoru); `design-reviewer`: četiri važne primedbe. Ispravljeno, zatim oba `ODOBRENO`.
   - Prihvaćeno: prelazak na drugi dan strelicama odbacuje nesačuvan unos kase bez pitanja.
+- **Gate 8, delimično (2026-12-23):** `security-reviewer` je u tri kruga pregledao ceo sprint. Curenja
+  između perionica nema, a zbirovi su ispravni. Ispravljeno: „Rezervacija bez pranja“ u pregledu dana,
+  linkovi u imenu i tablici online rezervacije (400 sa porukom), logo bez čitanja slike kod 304.
+  - Hook: `PASS`, 756/756 (721 + 35). Playwright: 253/253. Pravi HTTP zahtevi: 5/5. Reviewer:
+    `ODOBRENO` posle dva važna nalaza (tablica i goli domen) i jednog sitnog.
+  - **Čeka Petra**, jer se menja postojeći test. Izmene su pripremljene, van git-a
+    (`backend/tests/WashBookPro.Api.Tests/bin/pending-8a…` i `…8b…`):
+    1. **[važno]** „Otkazano na dan termina“ u pregledu dana. Bez toga radnik može da otkaže termin
+       pred početak i opere bez unosa, a trag ostaje samo u istoriji promena. Test
+       `Plate_and_reservation_kinds_are_flagged_with_the_customer` dobija jednu stavku više.
+    2. [sitno] Online rezervacija u prošlosti i manje od 20 minuta unapred se odbija. Do tada stranac
+       može da napravi lažna upozorenja „Rezervacija bez pranja“. Menja se priprema četiri testa, a
+       `A_late_wash_blocks_only_up_to_now` postaje slabiji.
+    3. Javna boja i logo (vidi Gate 6), test `OpeningHoursTests`.
+  - Za A4, pre pilota: **B6 [važno]**, zatrpavanje javnim rezervacijama (vidi „Otvoreni nalazi“).
 - **Gate 6, delimično (2026-12-23):** podešavanja perionice (`GET/PUT /tenant/settings`), logo u bazi do
   200 KB (`PUT/DELETE /tenant/logo`, javni `GET /tenants/by-slug/{slug}/logo`), samo za vlasnika;
   izmene ulaze u istoriju promena, bez broja telefona.
@@ -614,6 +629,10 @@ Referentni obrazac: booking flow (`web/app/book/[slug]/CategoryStep.tsx:61-63`, 
   razlikuje od rezervacije. Odobreno 2026-12-23.
 - **B3 [važno], pogađanje PIN-a danima** (A2 Gate 11): zaključavanje je uvek 5 minuta. Predlog za A4:
   5 min, 15 min, 1 h; traži novu kolonu i izmenu ADR-032. Odobreno 2026-12-23.
+- **B6 [važno], zatrpavanje javnim rezervacijama** (A3 Gate 8): jedino ograničenje je 6 zahteva na 15
+  minuta po IP adresi, bez dnevnog limita i najdaljeg datuma, a kod IPv6 svaka adresa ima svoj limit.
+  Predlog za A4: dnevni limit, IPv6 grupisan po /64. Pažnja: kupci na mobilnoj mreži dele istu adresu.
+  Najdalji datum online rezervacije (npr. 60 dana) je Petrova odluka.
 - **B4, lista čekanja** (A2 Gate 11): `web/app/api/waitlist/route.ts` email samo ispisuje u log i
   nigde ga ne čuva. Pre produkcije: čuvati adrese ili ukloniti formu.
 - **B5, dan rezervacije se ne proverava u API-ju, rešeno u A3 Gate 3** (A2 Gate 11): direktnim pozivom radnik može da

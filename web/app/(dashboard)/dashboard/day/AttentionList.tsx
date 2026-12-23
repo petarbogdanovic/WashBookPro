@@ -11,6 +11,8 @@ const KINDS: Record<string, string> = {
   unfinished: "Pranje nije završeno",
   cancelled_after_start: "Otkazano posle početka termina",
   no_show: "Klijent nije došao",
+  reservation_unresolved: "Rezervacija bez pranja",
+  cancelled_same_day: "Otkazano na dan termina",
 };
 
 export function AttentionList({ items, date }: { items: AttentionItem[]; date: string }) {
@@ -38,6 +40,9 @@ export function AttentionList({ items, date }: { items: AttentionItem[]; date: s
               )}
               {item.worker && <p className="text-[var(--wb-muted)]">Radnik: {item.worker.name}</p>}
               <p>{item.text}</p>
+              {item.kind === "reservation_unresolved" && (
+                <p className="text-[var(--wb-muted)]">Pozovite kupca i proverite da li je auto opran.</p>
+              )}
             </li>
           ))}
         </ul>

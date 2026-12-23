@@ -99,6 +99,7 @@ async function mock(page: Page, { empty = false } = {}) {
     older: [] as unknown[],
     failOlder: false,
     reservations: [] as unknown[],
+    attention: attention as unknown[],
     revenueByDate: {} as Record<string, number>,
   };
   const done = () => api.washes.filter((w) => w.status === 1);
@@ -134,7 +135,7 @@ async function mock(page: Page, { empty = false } = {}) {
     byService: done().length ? [{ service: { id: "s1", name: "Spoljno pranje" }, count: 2, listRsd: 20000 }] : [],
     cash: cashObject(),
     suggestedOpeningCashRsd: api.empty ? 0 : 5000,
-    attention: api.empty ? [] : attention,
+    attention: api.empty ? [] : api.attention,
   });
 
   await page.route(API, async (route) => {
@@ -242,6 +243,47 @@ test.describe("day report", () => {
     await expect(washRow(page, "SU400DD")).toContainText("greška u unosu");
     await expect(washRow(page, "SU400DD").getByRole("button")).toHaveCount(0);
   });
+
+  for (const size of SIZES) {
+    test(`warns about unresolved and same day cancelled reservations at ${size.width}`, async ({ page }) => {
+      const api = await mock(page);
+      const item = (kind: string, time: string, customerName: string | null, customerPhone: string | null, text: string) => ({
+        kind,
+        at: at(time),
+        washId: null,
+        reservationId: null,
+        plateNumber: null,
+        customerName,
+        customerPhone,
+        worker: null,
+        text,
+      });
+      api.attention = [
+        item("reservation_unresolved", "09:00", "Petar Perić", "+381 60 111 2222", "Termin u 10:00. Usluga: Dubinsko pranje, 3.000 RSD. Nema pranja ni „Nije došao“."),
+        item("cancelled_same_day", "09:55", "Mila Milić", "064/333-444", "Termin u 10:00, otkazano u 09:55. Usluga: Dubinsko pranje."),
+        item("something_new", "10:30", null, null, "Novo."),
+      ];
+      await page.setViewportSize(size);
+      await open(page);
+
+      const check = section(page, "Obratite pažnju");
+      const rows = check.getByRole("listitem");
+      const hint = "Pozovite kupca i proverite da li je auto opran.";
+      await expect(rows).toHaveCount(3);
+      await expect(rows.nth(0)).toContainText("Rezervacija bez pranja");
+      await expect(rows.nth(0)).toContainText("Petar Perić");
+      await expect(rows.nth(0)).toContainText(hint);
+      await expect(rows.nth(0).getByRole("link")).toHaveAttribute("href", "tel:+381601112222");
+      await expect(rows.nth(1)).toContainText("Otkazano na dan termina");
+      await expect(rows.nth(1)).toContainText("Mila Milić");
+      await expect(rows.nth(1)).not.toContainText(hint);
+      await expect(rows.nth(1).getByRole("link")).toHaveAttribute("href", "tel:064333444");
+      await expect(rows.nth(2)).toContainText("Za proveru");
+      await expect(rows.nth(2)).toContainText("Novo.");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
+      await check.screenshot({ path: `${SCREENS}/owner-attention-${size.width}x${size.height}.png` });
+    });
+  }
 
   test("counts the cash: shortage and surplus before and after saving", async ({ page }) => {
     const api = await mock(page);
@@ -785,6 +827,66 @@ test.describe("audit changes as the server sends them", () => {
       "početno stanje kase 5.000 RSD, izbrojano u kasi 6.500 RSD, zbir sa POS terminala 0 RSD, napomena sitniš.",
     );
     await expect(page.getByText("drugi podatak")).toHaveCount(0);
+  });
+
+  const settings = (id: string, action: string, changes: unknown[]) =>
+    entry(id, { action, changes, subject: { type: "Tenant", id: "t1", label: null }, actor: { kind: "owner", name: null } });
+  // As the server writes it: a closed day has no times at all.
+  const week = (over: Record<number, [string, string] | null> = {}) =>
+    [1, 2, 3, 4, 5, 6, 7].map((day) => {
+      const times = day in over ? over[day] : ["08:00", "18:00"];
+      return times ? { day, opensAt: times[0], closesAt: times[1] } : { day };
+    });
+
+  test("reads changes of the settings at 390", async ({ page }) => {
+    await page.setViewportSize(SIZES[0]);
+    const api = await mock(page);
+    api.audit = [
+      settings("1", "tenant.name", [change("name", "Sjaj Plus", "Sjaj")]),
+      settings("2", "tenant.address", [change("address", null, "Bulevar 1")]),
+      settings("3", "tenant.phone", [change("phoneChanged", true)]),
+      settings("4", "tenant.brand_color", [change("brandColor", "#FF8800")]),
+      settings("5", "tenant.logo", [change("logoVersion", "0123abcd")]),
+      settings("6", "tenant.logo", [change("logoVersion", "4567ef01", "0123abcd")]),
+      settings("7", "tenant.logo", [change("logoVersion", null, "4567ef01")]),
+      settings("8", "tenant.opening_hours", [
+        change("openingHours", week({ 2: null, 3: ["10:00", "13:00"], 7: ["09:00", "14:00"] }), week({ 7: null })),
+      ]),
+    ];
+    await page.goto("/dashboard/audit");
+
+    const items = page.getByRole("list", { name: "Promene" }).getByRole("listitem");
+    await expect(items.nth(0)).toContainText("Podešavanja");
+    await expect(items.nth(0)).toContainText("promena naziva, naziv Sjaj → Sjaj Plus.");
+    await expect(items.nth(1)).toContainText("promena adrese, adresa Bulevar 1 → —.");
+    await expect(items.nth(2)).toContainText("promena telefona.");
+    await expect(items.nth(3)).toContainText("promena boje, boja #FF8800.");
+    await expect(items.nth(4)).toContainText("dodat logo.");
+    await expect(items.nth(5)).toContainText("zamenjen logo.");
+    await expect(items.nth(6)).toContainText("uklonjen logo.");
+    await expect(items.nth(7)).toContainText(
+      "promena radnog vremena, utorak: 08:00–18:00 → zatvoreno, sreda: 08:00–18:00 → 10:00–13:00, nedelja: zatvoreno → 09:00–14:00.",
+    );
+    const text = await page.getByRole("list", { name: "Promene" }).innerText();
+    expect(text).not.toMatch(/phoneChanged|logoVersion|openingHours|opensAt|brandColor|0123abcd|Ostalo|drugi podatak|[{}]/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(SIZES[0].width);
+  });
+
+  test("survives missing and unknown values of the settings", async ({ page }) => {
+    const api = await mock(page);
+    api.audit = [
+      settings("1", "tenant.opening_hours", [change("openingHours", "?", week())]),
+      settings("2", "tenant.opening_hours", [change("openingHours", [null, 5, { day: 9 }, { day: 2 }])]),
+      settings("3", "tenant.logo", []),
+      settings("4", "tenant.something_new", [change("somethingNew", { a: 1 })]),
+    ];
+    await page.goto("/dashboard/audit");
+
+    const items = page.getByRole("list", { name: "Promene" }).getByRole("listitem");
+    await expect(items.nth(0)).toContainText("Vlasnik: promena radnog vremena.");
+    await expect(items.nth(1)).toContainText("promena radnog vremena, utorak: zatvoreno.");
+    await expect(items.nth(2)).toContainText("promena logoa.");
+    await expect(items.nth(3)).toContainText("promena, drugi podatak (više podataka).");
   });
 });
 

@@ -170,20 +170,42 @@ public partial class TenantSettingsController(AppDbContext db, ITenantContext te
             .FirstOrDefaultAsync(t => t.Slug.ToLower() == slug.ToLower() && t.IsActive);
         if (tenant is null) return NotFound();
 
-        var logo = await db.TenantLogos
+        var logos = db.TenantLogos
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .FirstOrDefaultAsync(l => l.TenantId == tenant.Id);
+            .Where(l => l.TenantId == tenant.Id);
+
+        // Without the image first: a browser that already has it needs no bytes read.
+        var version = await logos.Select(l => l.Version).FirstOrDefaultAsync();
+        if (version is null) return NotFound();
+
+        var etag = ETagOf(version);
+        if (Request.GetTypedHeaders().IfNoneMatch.Any(
+                t => t.Equals(EntityTagHeaderValue.Any) || t.Compare(etag, useStrongComparison: false)))
+        {
+            SetLogoHeaders(version, v);
+            Response.Headers.ETag = etag.ToString();
+            return StatusCode(StatusCodes.Status304NotModified);
+        }
+
+        // One row read whole, so the bytes and the version belong together even if the
+        // logo was replaced since the query above.
+        var logo = await logos.FirstOrDefaultAsync();
         if (logo is null) return NotFound();
 
+        SetLogoHeaders(logo.Version, v);
+        return File(logo.Data, logo.ContentType, null, ETagOf(logo.Version));
+    }
+
+    private static EntityTagHeaderValue ETagOf(string version) => new($"\"{version}\"");
+
+    private void SetLogoHeaders(string version, string? requested)
+    {
         Response.Headers.XContentTypeOptions = "nosniff";
         // Only the address that names this very image may be kept for long.
-        Response.Headers.CacheControl = v == logo.Version
+        Response.Headers.CacheControl = requested == version
             ? "public, max-age=31536000, immutable"
             : "public, max-age=60";
-
-        // Answers 304 to a matching If-None-Match.
-        return File(logo.Data, logo.ContentType, null, new EntityTagHeaderValue($"\"{logo.Version}\""));
     }
 
     // The owner's account did it, never the worker of a token.

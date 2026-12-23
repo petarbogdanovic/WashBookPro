@@ -120,7 +120,7 @@ public class ReportsController(
             byService,
             count is null ? null : ToResponse(count, cashRsd, cardRsd),
             suggestedOpening,
-            await DailyAttention.BuildAsync(db, start, end)));
+            await DailyAttention.BuildAsync(db, start, end, timeProvider.GetUtcNow().UtcDateTime)));
     }
 
     [HttpPut("daily/{date}/cash")]

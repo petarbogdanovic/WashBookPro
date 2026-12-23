@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using WashBookPro.Api.Common.Email;
+using WashBookPro.Api.Common.Persistence;
 using WashBookPro.Api.Modules.Reservations.Entities;
 using WashBookPro.Api.Modules.Tenants.Entities;
 using WashBookPro.Api.Tests.Infrastructure;
@@ -280,6 +282,111 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
+    // ---- POST /reservations: the name and the plate go into an email ---------------
+
+    [Theory]
+    [InlineData("Nagrada na evil.example/uzmi")]
+    [InlineData("Kliknite http:evil")]
+    [InlineData("pera@evil.example")]
+    [InlineData("Posetite www.evil.example")]
+    [InlineData("WWW.EVIL.EXAMPLE")]
+    [InlineData("Nagrada na evil.com")]
+    [InlineData("EVIL.RS")]
+    [InlineData("награда.срб")]
+    [InlineData("dr.Petar")]
+    public async Task A_public_booking_with_a_link_in_the_name_is_400(string name)
+    {
+        var (tenant, bayA, _, service) = await ArrangeAsync();
+        using var client = fixture.Factory.CreateClient();
+        var body = ReservationBody(tenant.Slug, service.Id, bayA.Id, Nine);
+        body["customerName"] = name;
+
+        var response = await PostReservationAsync(client, body);
+
+        await WashScenario.AssertErrorAsync(response, HttpStatusCode.BadRequest, LinkInNameError);
+        Assert.Equal(0, await CountReservationsAsync(tenant));
+        Assert.DoesNotContain(fixture.Email.Sent, e => e.TenantName == tenant.Name);
+    }
+
+    [Theory]
+    [InlineData("Petar Petrović-Šćekić")]
+    [InlineData("O'Brien, ml.")]
+    [InlineData("Auto servis d.o.o. (Niš)")]
+    [InlineData("Petar ml.")]
+    [InlineData("dr. Petar J.J. Zmaj")]
+    public async Task An_ordinary_name_is_accepted(string name)
+    {
+        var (tenant, bayA, _, service) = await ArrangeAsync();
+        using var client = fixture.Factory.CreateClient();
+        var body = ReservationBody(tenant.Slug, service.Id, bayA.Id, Nine);
+        body["customerName"] = name;
+
+        var response = await PostReservationAsync(client, body);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("evil.com")]
+    [InlineData("a.rs/x")]
+    [InlineData("x@y")]
+    [InlineData("http:x")]
+    [InlineData("www.x")]
+    [InlineData("NS.123.AB")]
+    public async Task A_public_booking_with_a_link_in_the_plate_is_400(string plate)
+    {
+        var (tenant, bayA, _, service) = await ArrangeAsync();
+        using var client = fixture.Factory.CreateClient();
+        var body = ReservationBody(tenant.Slug, service.Id, bayA.Id, Nine);
+        body["plateNumber"] = plate;
+
+        var response = await PostReservationAsync(client, body);
+
+        await WashScenario.AssertErrorAsync(response, HttpStatusCode.BadRequest, LinkInPlateError);
+        Assert.Equal(0, await CountReservationsAsync(tenant));
+        Assert.DoesNotContain(fixture.Email.Sent, e => e.TenantName == tenant.Name);
+    }
+
+    [Theory]
+    [InlineData("BG 123-AA")]
+    [InlineData("NS.123-AB")]
+    [InlineData("ŠA 001-ČĆ")]
+    public async Task An_ordinary_plate_is_accepted(string plate)
+    {
+        var (tenant, bayA, _, service) = await ArrangeAsync();
+        using var client = fixture.Factory.CreateClient();
+        var body = ReservationBody(tenant.Slug, service.Id, bayA.Id, Nine);
+        body["plateNumber"] = plate;
+
+        var response = await PostReservationAsync(client, body);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    // The email greets the name that was sent, not the stored one: it is checked for a
+    // known phone number too, and a stored name stands in nobody's way.
+    [Fact]
+    public async Task A_known_phone_number_changes_nothing_about_the_name_check()
+    {
+        var (tenant, bayA, bayB, service) = await ArrangeAsync();
+        using var client = fixture.Factory.CreateClient();
+        using var worker = fixture.Factory.CreateClient();
+        await AuthenticateAsWorkerAsync(worker, tenant);
+        var phoneBooking = WalkInBody(service.Id, bayA.Id, Nine);
+        phoneBooking["customerName"] = "Pera / firma @ Niš";
+        Assert.Equal(HttpStatusCode.Created, (await PostWalkInAsync(worker, phoneBooking)).StatusCode);
+        var body = ReservationBody(tenant.Slug, service.Id, bayB.Id, Nine);
+        body["customerPhone"] = phoneBooking["customerPhone"];
+
+        body["customerName"] = phoneBooking["customerName"];
+        var refused = await PostReservationAsync(client, body);
+        body["customerName"] = "Pera Perić";
+        var accepted = await PostReservationAsync(client, body);
+
+        await WashScenario.AssertErrorAsync(refused, HttpStatusCode.BadRequest, LinkInNameError);
+        Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
+    }
+
     // ---- POST /reservations/walk-in (worker) --------------------------------------
 
     [Fact]
@@ -340,6 +447,20 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
     }
 
     // ---- helpers ------------------------------------------------------------------
+
+    private const string LinkInNameError =
+        "Ime ne sme da sadrži „/“, „:“, „@“, „www.“ ni tačku iza koje odmah slede slova (kao u „sajt.com“). Posle tačke ostavite razmak.";
+
+    private const string LinkInPlateError =
+        "Tablica ne sme da sadrži „/“, „:“, „@“, „www.“ ni tačku iza koje odmah slede slova. Unesite samo registarsku oznaku.";
+
+    private async Task<int> CountReservationsAsync(Tenant tenant)
+    {
+        using var scope = fixture.Factory.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().Reservations
+            .IgnoreQueryFilters()
+            .CountAsync(r => r.TenantId == tenant.Id, TestContext.Current.CancellationToken);
+    }
 
     private async Task<(Tenant Tenant, Bay BayA, Bay BayB, Service Service)> ArrangeAsync()
     {

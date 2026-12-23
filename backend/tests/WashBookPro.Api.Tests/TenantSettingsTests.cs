@@ -1,11 +1,18 @@
+using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using WashBookPro.Api.Common.Email;
+using WashBookPro.Api.Common.Persistence;
 using WashBookPro.Api.Modules.Tenants.Entities;
 using WashBookPro.Api.Tests.Infrastructure;
 using Xunit;
@@ -323,6 +330,95 @@ public sealed class TenantSettingsTests(PostgresFixture fixture)
 
             Assert.Equal(expected, response.StatusCode);
             Assert.Equal(expected == HttpStatusCode.OK, (await response.Content.ReadAsByteArrayAsync(Ct)).Length > 0);
+        }
+    }
+
+    [Theory]
+    [InlineData("\"{current}\"")]
+    [InlineData("W/\"{current}\"")]
+    [InlineData("\"{old}\", \"{current}\"")]
+    [InlineData("\"x\", W/\"{current}\"")]
+    [InlineData("*")]
+    public async Task A_304_for_the_logo_does_not_read_the_image(string ifNoneMatch)
+    {
+        var commands = new LogoCommands();
+        using var factory = WithInterceptor(commands);
+        using var s = await OwnerAsync();
+        var old = await UploadAsync(s, TestImages.Png(fill: 1), "image/png");
+        var current = await UploadAsync(s, TestImages.Png(fill: 2), "image/png");
+        using var client = factory.CreateClient();
+
+        foreach (var (query, maxAge) in new[] { ($"?v={current}", 31536000), ("", 60) })
+        {
+            var full = await client.GetAsync(PublicLogo(s) + query, Ct);
+            commands.Texts.Clear();
+            using var request = new HttpRequestMessage(HttpMethod.Get, PublicLogo(s) + query);
+            request.Headers.TryAddWithoutValidation(
+                "If-None-Match", ifNoneMatch.Replace("{current}", current).Replace("{old}", old));
+            using var response = await client.SendAsync(request, Ct);
+
+            Assert.Equal(HttpStatusCode.NotModified, response.StatusCode);
+            Assert.Empty(await response.Content.ReadAsByteArrayAsync(Ct));
+            Assert.Equal($"\"{current}\"", response.Headers.ETag!.ToString());
+            Assert.Equal(TimeSpan.FromSeconds(maxAge), response.Headers.CacheControl!.MaxAge);
+            Assert.Equal(full.Headers.CacheControl!.ToString(), response.Headers.CacheControl.ToString());
+            Assert.Equal(["nosniff"], response.Headers.GetValues("X-Content-Type-Options"));
+            Assert.Equal(
+                ["Cache-Control", "ETag", "X-Content-Type-Options"],
+                response.Headers.Concat(response.Content.Headers).Select(h => h.Key)
+                    .Where(k => k != "Content-Length").Order(StringComparer.Ordinal));
+            Assert.NotEmpty(commands.Texts);
+            Assert.DoesNotContain(commands.Texts, text => text.Contains("\"Data\""));
+        }
+    }
+
+    // Replaced after the version was read and before the image is: the answer is the new
+    // image under its own version.
+    [Fact]
+    public async Task A_logo_replaced_while_it_is_served_keeps_bytes_and_version_together()
+    {
+        var commands = new LogoCommands();
+        using var factory = WithInterceptor(commands);
+        using var s = await OwnerAsync();
+        var old = await UploadAsync(s, TestImages.Png(fill: 1), "image/png");
+        using var client = factory.CreateClient();
+        string? current = null;
+        commands.BeforeImage = async () => current = await UploadAsync(s, TestImages.Png(fill: 2), "image/png");
+
+        var response = await client.GetAsync($"{PublicLogo(s)}?v={old}", Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(TestImages.Png(fill: 2), await response.Content.ReadAsByteArrayAsync(Ct));
+        Assert.Equal($"\"{current}\"", response.Headers.ETag!.Tag);
+        Assert.Equal(TimeSpan.FromSeconds(60), response.Headers.CacheControl!.MaxAge);
+    }
+
+    private WebApplicationFactory<Program> WithInterceptor(LogoCommands commands) =>
+        fixture.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(
+            x => x.ConfigureDbContext<AppDbContext>(o => o.AddInterceptors(commands))));
+
+    // The queries of the logo table, with a change to run before the first that reads the image.
+    private sealed class LogoCommands : DbCommandInterceptor
+    {
+        public ConcurrentQueue<string> Texts { get; } = new();
+
+        public Func<Task>? BeforeImage { get; set; }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("\"TenantLogos\"", StringComparison.Ordinal))
+            {
+                Texts.Enqueue(command.CommandText);
+                if (BeforeImage is { } change && command.CommandText.Contains("\"Data\"", StringComparison.Ordinal))
+                {
+                    BeforeImage = null;
+                    await change();
+                }
+            }
+
+            return result;
         }
     }
 
