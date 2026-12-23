@@ -10,10 +10,14 @@ import {
   History,
   LayoutDashboard,
   LogOut,
+  Moon,
+  Sun,
   Users,
   WashingMachine,
   Wrench,
 } from "lucide-react";
+import { useStoredTheme } from "@/lib/theme";
+import { DASHBOARD_THEME, themeToggleLabel } from "@/lib/theme-config";
 
 const navItems = [
   {
@@ -62,6 +66,7 @@ export function DashboardSidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const [tenantSlug, setTenantSlug] = useState<string | null>(null);
+  const { theme, toggleTheme } = useStoredTheme(DASHBOARD_THEME);
 
   useEffect(() => {
     const role = getRole();
@@ -81,13 +86,24 @@ export function DashboardSidebar() {
   return (
     <aside className="flex flex-col border-b border-[var(--wb-border)] bg-[var(--wb-surface)] md:w-56 md:shrink-0 md:border-r md:border-b-0">
       {/* Logo / naziv */}
-      <div className="border-b border-[var(--wb-border)] px-4 py-3 md:py-5">
-        <p className="font-mono text-xs font-medium uppercase tracking-wider text-[var(--wb-muted)]">
-          Autopraonica
-        </p>
-        <p className="mt-0.5 truncate text-sm font-semibold text-[var(--wb-fg)]">
-          {tenantSlug ?? "—"}
-        </p>
+      {/* In the header, so it is in the phone's top bar without one more menu row. */}
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--wb-border)] px-4 py-3 md:py-5">
+        <div className="min-w-0">
+          <p className="font-mono text-xs font-medium uppercase tracking-wider text-[var(--wb-muted)]">
+            Autopraonica
+          </p>
+          <p className="mt-0.5 truncate text-sm font-semibold text-[var(--wb-fg)]">
+            {tenantSlug ?? "—"}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={themeToggleLabel(theme)}
+          className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-[var(--wb-border-strong)] text-[var(--wb-fg)] hover:bg-[var(--wb-surface-muted)]"
+        >
+          {theme === "dark" ? <Sun className="size-5" aria-hidden /> : <Moon className="size-5" aria-hidden />}
+        </button>
       </div>
 
       {/* Navigacija */}

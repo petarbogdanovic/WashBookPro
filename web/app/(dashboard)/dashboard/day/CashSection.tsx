@@ -125,7 +125,7 @@ export function CashSection({ report, onSaved, onDirty }: Props) {
         {amountField("cash-counted", "Izbrojano u kasi", counted, "counted")}
         {amountField("cash-pos", "Zbir sa POS terminala (nije obavezno)", pos, "pos")}
 
-        <div role="group" aria-label="Rezultat" className="space-y-1 rounded-lg bg-[var(--wb-surface-muted)] p-3">
+        <div role="group" aria-label="Rezultat" className="space-y-1 rounded-lg border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3">
           <p className="text-sm">
             {expected === null
               ? "Unesite ispravno početno stanje kase."

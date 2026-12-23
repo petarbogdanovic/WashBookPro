@@ -46,14 +46,14 @@ export function ReservationsView() {
     <div className="space-y-4">
       {/* Header */}
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-gray-900">Rezervacije</h1>
+        <h1 className="text-xl font-semibold text-[var(--wb-fg)]">Rezervacije</h1>
         <div className="flex gap-2">
           <button
             onClick={() => setTab("list")}
             className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
               tab === "list"
-                ? "bg-blue-600 text-white"
-                : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"
+                ? "bg-[var(--wb-accent)] text-[var(--wb-on-accent)]"
+                : "bg-[var(--wb-surface)] text-[var(--wb-muted)] border border-[var(--wb-border)] hover:bg-[var(--wb-bg)]"
             }`}
           >
             Lista
@@ -62,8 +62,8 @@ export function ReservationsView() {
             onClick={() => setTab("calendar")}
             className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
               tab === "calendar"
-                ? "bg-blue-600 text-white"
-                : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"
+                ? "bg-[var(--wb-accent)] text-[var(--wb-on-accent)]"
+                : "bg-[var(--wb-surface)] text-[var(--wb-muted)] border border-[var(--wb-border)] hover:bg-[var(--wb-bg)]"
             }`}
           >
             Kalendar
@@ -75,22 +75,22 @@ export function ReservationsView() {
       <div className="flex items-center gap-3">
         <button
           onClick={prevDay}
-          className="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm hover:bg-gray-50"
+          className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] px-3 py-1.5 text-sm text-[var(--wb-fg)] hover:bg-[var(--wb-bg)]"
         >
           ←
         </button>
         <button
           onClick={today}
-          className="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm hover:bg-gray-50"
+          className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] px-3 py-1.5 text-sm text-[var(--wb-fg)] hover:bg-[var(--wb-bg)]"
         >
           Danas
         </button>
-        <span className="text-sm font-medium text-gray-700">
+        <span className="text-sm font-medium text-[var(--wb-fg)]">
           {formatDateSr(date, { weekday: true, timeZone: "Europe/Belgrade" })}
         </span>
         <button
           onClick={nextDay}
-          className="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm hover:bg-gray-50"
+          className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] px-3 py-1.5 text-sm text-[var(--wb-fg)] hover:bg-[var(--wb-bg)]"
         >
           →
         </button>
@@ -98,7 +98,7 @@ export function ReservationsView() {
 
       {/* Content */}
       {!current ? (
-        <div className="text-sm text-gray-400">Učitavanje...</div>
+        <div className="text-sm text-[var(--wb-muted)]">Učitavanje...</div>
       ) : !current.data ? (
         <LoadError message="Greška pri učitavanju rezervacija. Pokušajte ponovo." onRetry={() => setAttempt((n) => n + 1)} />
       ) : tab === "list" ? (

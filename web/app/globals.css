@@ -157,6 +157,13 @@
   --wb-warning: #92400E;
   --wb-on-warning: #FFFFFF;
   --wb-overlay: rgba(10, 14, 39, 0.7);
+  /* Reservation statuses that no token above covers. */
+  --wb-pending: #854D0E;
+  --wb-progress: #7E22CE;
+}
+
+[data-dashboard-theme="light"] {
+  color-scheme: light;
 }
 
 [data-terminal-theme="light"] {
@@ -164,7 +171,8 @@
   --wb-muted: #4D5063;
 }
 
-[data-terminal-theme="dark"] {
+[data-terminal-theme="dark"],
+[data-dashboard-theme="dark"] {
   color-scheme: dark;
   --wb-bg: #0B0F1F;
   --wb-fg: #F3F4F8;
@@ -181,8 +189,32 @@
   --wb-warning: #FBBF24;
   --wb-on-warning: #2B1A02;
   --wb-overlay: rgba(0, 0, 0, 0.7);
+  --wb-pending: #FDE047;
+  --wb-progress: #D8B4FE;
 }
 
+/* The shadcn parts the dashboard uses. Only in the dark: in the light they keep
+   their own values. */
+[data-dashboard-theme="dark"] {
+  --background: var(--wb-bg);
+  --foreground: var(--wb-fg);
+  --popover: var(--wb-surface);
+  --popover-foreground: var(--wb-fg);
+  --primary: var(--wb-fg);
+  --primary-foreground: var(--wb-bg);
+  --secondary: var(--wb-surface-muted);
+  --secondary-foreground: var(--wb-fg);
+  --muted: var(--wb-surface-muted);
+  --muted-foreground: var(--wb-muted);
+  --accent: var(--wb-surface-muted);
+  --accent-foreground: var(--wb-fg);
+  --destructive: var(--wb-danger);
+  --border: var(--wb-border);
+  --input: var(--wb-border-strong);
+  --ring: var(--wb-accent-text);
+}
+
+[data-dashboard-theme] body,
 [data-terminal-theme] body {
   background: var(--wb-bg);
   color: var(--wb-fg);

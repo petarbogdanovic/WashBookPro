@@ -3,10 +3,13 @@
 import { useEffect, useState } from "react";
 import { getDashboardBays, createBay, updateBay, deleteBay, type BayItem } from "@/lib/dashboard-api";
 import { Pencil, Trash2, Plus, Check, X } from "lucide-react";
+import { LoadError } from "@/components/dashboard/LoadError";
 
 export function BaysView() {
   const [bays, setBays] = useState<BayItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [adding, setAdding] = useState(false);
@@ -14,18 +17,28 @@ export function BaysView() {
   const [editingName, setEditingName] = useState("");
 
   useEffect(() => {
-    load();
-  }, []);
+    let ignore = false;
+    getDashboardBays().then(
+      (data) => {
+        if (ignore) return;
+        setBays(data);
+        setLoading(false);
+      },
+      () => {
+        if (ignore) return;
+        setLoadFailed(true);
+        setLoading(false);
+      },
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [attempt]);
 
-  async function load() {
+  function retry() {
+    setLoadFailed(false);
     setLoading(true);
-    try {
-      setBays(await getDashboardBays());
-    } catch {
-      setError("Greška pri učitavanju boksova.");
-    } finally {
-      setLoading(false);
-    }
+    setAttempt((n) => n + 1);
   }
 
   async function handleAdd() {
@@ -71,44 +84,59 @@ export function BaysView() {
     }
   }
 
-  if (loading) return <div className="text-sm text-gray-400">Učitavanje...</div>;
+  if (loading) return <div className="text-sm text-[var(--wb-muted)]">Učitavanje...</div>;
+
+  if (loadFailed) {
+    return (
+      <div className="space-y-4">
+        <h1 className="text-xl font-semibold text-[var(--wb-fg)]">Boksovi</h1>
+        <LoadError message="Greška pri učitavanju boksova. Pokušajte ponovo." onRetry={retry} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-gray-900">Boksovi</h1>
+        <h1 className="text-xl font-semibold text-[var(--wb-fg)]">Boksovi</h1>
       </div>
 
+      {bays.length === 0 && (
+        <p className="text-sm text-[var(--wb-muted)]">
+          Još nema boksova. Upišite naziv i pritisnite „Dodaj“ da bi mušterije mogle da zakažu termin.
+        </p>
+      )}
+
       {error && (
-        <div className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-600">
+        <div className="rounded-lg bg-[var(--wb-danger)]/5 px-4 py-3 text-sm text-[var(--wb-danger)]">
           {error}
         </div>
       )}
 
       {/* Tabela */}
-      <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
+      <div className="overflow-hidden rounded-lg border border-[var(--wb-border)] bg-[var(--wb-surface)]">
         <table className="w-full text-sm">
-          <thead className="border-b border-gray-200 bg-gray-50">
+          <thead className="border-b border-[var(--wb-border)] bg-[var(--wb-bg)]">
             <tr>
-              <th className="px-4 py-3 text-left font-medium text-gray-500">Naziv</th>
-              <th className="px-4 py-3 text-left font-medium text-gray-500">Status</th>
-              <th className="px-4 py-3 text-right font-medium text-gray-500">Akcije</th>
+              <th className="px-4 py-3 text-left font-medium text-[var(--wb-muted)]">Naziv</th>
+              <th className="px-4 py-3 text-left font-medium text-[var(--wb-muted)]">Status</th>
+              <th className="px-4 py-3 text-right font-medium text-[var(--wb-muted)]">Akcije</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100">
+          <tbody className="divide-y divide-[var(--wb-border)]">
             {bays.map((bay) => (
-              <tr key={bay.id} className="hover:bg-gray-50">
+              <tr key={bay.id} className="hover:bg-[var(--wb-bg)]">
                 <td className="px-4 py-3">
                   {editingId === bay.id ? (
                     <input
                       value={editingName}
                       onChange={(e) => setEditingName(e.target.value)}
                       onKeyDown={(e) => e.key === "Enter" && handleRename(bay.id)}
-                      className="rounded border border-gray-300 px-2 py-1 text-sm outline-none focus:border-blue-500"
+                      className="rounded border border-[var(--wb-border-strong)] bg-[var(--wb-surface)] px-2 py-1 text-sm text-[var(--wb-fg)] outline-none placeholder:text-[var(--wb-muted)] focus:border-[var(--wb-accent)]"
                       autoFocus
                     />
                   ) : (
-                    <span className="font-medium text-gray-900">{bay.name}</span>
+                    <span className="font-medium text-[var(--wb-fg)]">{bay.name}</span>
                   )}
                 </td>
                 <td className="px-4 py-3">
@@ -116,8 +144,8 @@ export function BaysView() {
                     onClick={() => handleToggleActive(bay)}
                     className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium transition-colors ${
                       bay.isActive
-                        ? "bg-green-100 text-green-700 hover:bg-green-200"
-                        : "bg-gray-100 text-gray-500 hover:bg-gray-200"
+                        ? "bg-[var(--wb-success)]/5 text-[var(--wb-success)] hover:bg-[var(--wb-success)]/10"
+                        : "bg-[var(--wb-surface-muted)] text-[var(--wb-muted)] hover:bg-[var(--wb-border)]"
                     }`}
                   >
                     {bay.isActive ? "Aktivan" : "Neaktivan"}
@@ -129,13 +157,13 @@ export function BaysView() {
                       <>
                         <button
                           onClick={() => handleRename(bay.id)}
-                          className="rounded p-1 text-green-600 hover:bg-green-50"
+                          className="rounded p-1 text-[var(--wb-success)] hover:bg-[var(--wb-success)]/10"
                         >
                           <Check className="h-4 w-4" />
                         </button>
                         <button
                           onClick={() => setEditingId(null)}
-                          className="rounded p-1 text-gray-400 hover:bg-gray-100"
+                          className="rounded p-1 text-[var(--wb-muted)] hover:bg-[var(--wb-surface-muted)]"
                         >
                           <X className="h-4 w-4" />
                         </button>
@@ -144,13 +172,13 @@ export function BaysView() {
                       <>
                         <button
                           onClick={() => { setEditingId(bay.id); setEditingName(bay.name); }}
-                          className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                          className="rounded p-1 text-[var(--wb-muted)] hover:bg-[var(--wb-surface-muted)] hover:text-[var(--wb-fg)]"
                         >
                           <Pencil className="h-4 w-4" />
                         </button>
                         <button
                           onClick={() => handleDelete(bay.id)}
-                          className="rounded p-1 text-gray-400 hover:bg-red-50 hover:text-red-500"
+                          className="rounded p-1 text-[var(--wb-muted)] hover:bg-[var(--wb-danger)]/10 hover:text-[var(--wb-danger)]"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -162,21 +190,21 @@ export function BaysView() {
             ))}
 
             {/* Red za dodavanje */}
-            <tr className="bg-gray-50">
+            <tr className="bg-[var(--wb-bg)]">
               <td className="px-4 py-3" colSpan={2}>
                 <input
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && handleAdd()}
                   placeholder="Naziv novog boksa..."
-                  className="w-full rounded border border-gray-300 px-2 py-1 text-sm outline-none focus:border-blue-500"
+                  className="w-full rounded border border-[var(--wb-border-strong)] bg-[var(--wb-surface)] px-2 py-1 text-sm text-[var(--wb-fg)] outline-none placeholder:text-[var(--wb-muted)] focus:border-[var(--wb-accent)]"
                 />
               </td>
               <td className="px-4 py-3 text-right">
                 <button
                   onClick={handleAdd}
                   disabled={adding || !newName.trim()}
-                  className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                  className="inline-flex items-center gap-1 rounded-md bg-[var(--wb-accent)] px-3 py-1.5 text-xs font-medium text-[var(--wb-on-accent)] hover:bg-[var(--wb-accent)]/90 disabled:opacity-50"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   {adding ? "Dodavanje..." : "Dodaj"}

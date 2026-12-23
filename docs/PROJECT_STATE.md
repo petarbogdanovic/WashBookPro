@@ -464,7 +464,7 @@ prvobitnog plana, na Petrov zahtev).
 | 4 | Dnevni presek iz `Wash`, stanje kase i POS zbir, pregled audit loga, API. | backend-dev | `dotnet test --filter "FullyQualifiedName~DailyReport\|FullyQualifiedName~CashCount"` | |
 | 5 | Dashboard: pregled dana, kasa i razlike, audit log, storno (vlasnik), nalaz B. | frontend-dev | `playwright test owner-day` | ✅, sa pravim API-jem proveriti u Gate 4 |
 | 5a | Zakazivanje na terminalu nudi samo slobodne termine (Petar, 2026-12-23: nudilo je i zauzete); dugme „Zakaži termin“; poruke na srpskom. | frontend-dev | `playwright test phone-booking terminal-day` | ✅ |
-| 5b | Svetla i tamna tema u dashboardu (sunce i mesec, kao na terminalu); boje svih ekrana dashboarda prelaze na `--wb-*` tokene. | frontend-dev | `playwright test dashboard-theme owner-day workers` | |
+| 5b | Svetla i tamna tema u dashboardu (sunce i mesec, kao na terminalu); boje svih ekrana dashboarda prelaze na `--wb-*` tokene. | frontend-dev | `playwright test dashboard-theme owner-day workers` | ✅ |
 | 6 | Podešavanja perionice, API: naziv, logo, boja, adresa, telefon, mapa. | backend-dev | `dotnet test --filter "FullyQualifiedName~TenantSettings"` | |
 | 7 | Podešavanja i QR kod u dashboardu; javna stranica i terminal sa podacima perionice; „undefined“ i „Car/Van“. | frontend-dev | `playwright test settings booking` | |
 | 8 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | |
@@ -506,6 +506,13 @@ prvobitnog plana, na Petrov zahtev).
   - Reviewer: tri važna nalaza (zastareli zbirovi, zaglavljeno učitavanje, gubitak unosa pri kasnom
     odgovoru); `design-reviewer`: četiri važne primedbe. Ispravljeno, zatim oba `ODOBRENO`.
   - Prihvaćeno: prelazak na drugi dan strelicama odbacuje nesačuvan unos kase bez pitanja.
+- **Gate 5b ✅ (2026-12-23):** svetla i tamna tema u dashboardu (sunce i mesec u zaglavlju), odvojeno
+  od terminala; podrazumevana je svetla. Svi ekrani dashboarda koriste `--wb-*` tokene, a rezervacije i
+  usluge su na telefonu složene u redove. Uz to: srpski nazivi u formi za uslugu i jasna greška sa
+  „Pokušaj ponovo“ na Boksovima, Statistikama i Uslugama.
+  - Hook: `PASS` (`tsc`). Playwright: `dashboard-theme` 16/16, `owner-day` 28/28, `workers` 18/18.
+  - Reviewer: jedan važan nalaz („Kombi“ bi se u novoj perionici snimio umesto `Van`) i jedan sitan;
+    `design-reviewer`: dve važne i četiri sitne primedbe. Ispravljeno, zatim oba `ODOBRENO`.
 - **Gate 5a ✅ (2026-12-23):** „Zakaži termin“ na terminalu nudi samo slobodne termine sa servera, a boks
   dolazi uz termin. „Drugo vreme“ (sat i minut, 24 h) je za dogovor van spiska. Posle prekida veze
   forma prvo proveri da li je rezervacija već upisana, pa ne nastaje dupla.

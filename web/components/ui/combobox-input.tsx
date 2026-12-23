@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { defaultFilter } from "cmdk";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,14 +23,20 @@ type Props = {
   onChange: (value: string) => void;
   options: string[];
   placeholder?: string;
+  // What is shown for a value; the value itself is what gets saved.
+  getLabel?: (value: string) => string;
 };
 
-export function ComboboxInput({ value, onChange, options, placeholder }: Props) {
+export function ComboboxInput({ value, onChange, options, placeholder, getLabel = (v) => v }: Props) {
   const [open, setOpen] = useState(false);
   const [inputValue, setInputValue] = useState("");
 
-  const allOptions = inputValue && !options.includes(inputValue)
-    ? [...options, inputValue]
+  // A typed name of a listed option is that option, not a new value.
+  const entered = inputValue.trim();
+  const typed = entered.toLowerCase();
+  const listed = options.some((o) => o.toLowerCase() === typed || getLabel(o).toLowerCase() === typed);
+  const allOptions = entered && !listed
+    ? [...options, entered]
     : options;
 
   return (
@@ -40,28 +47,29 @@ export function ComboboxInput({ value, onChange, options, placeholder }: Props) 
           role="combobox"
           className="w-full justify-between font-normal"
         >
-          {value || placeholder || "Izaberi..."}
+          {value ? getLabel(value) : placeholder || "Izaberi..."}
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-full p-0">
-        <Command>
+        <Command filter={(value, search, keywords) => defaultFilter(value, search.trim(), keywords)}>
           <CommandInput
             placeholder="Izaberi ili unesi novi..."
+            className="placeholder:text-[var(--wb-muted)]"
             value={inputValue}
             onValueChange={setInputValue}
           />
           <CommandList>
             <CommandEmpty>
               <button
-                className="w-full px-4 py-2 text-left text-sm hover:bg-gray-100"
+                className="w-full px-4 py-2 text-left text-sm hover:bg-muted"
                 onClick={() => {
-                  onChange(inputValue);
+                  onChange(entered);
                   setOpen(false);
                   setInputValue("");
                 }}
               >
-                Dodaj &quot;{inputValue}&quot;
+                Dodaj &quot;{entered}&quot;
               </button>
             </CommandEmpty>
             <CommandGroup>
@@ -69,6 +77,7 @@ export function ComboboxInput({ value, onChange, options, placeholder }: Props) 
                 <CommandItem
                   key={opt}
                   value={opt}
+                  keywords={[getLabel(opt)]}
                   onSelect={() => {
                     onChange(opt);
                     setOpen(false);
@@ -78,7 +87,7 @@ export function ComboboxInput({ value, onChange, options, placeholder }: Props) 
                   <Check
                     className={`mr-2 h-4 w-4 ${value === opt ? "opacity-100" : "opacity-0"}`}
                   />
-                  {opt}
+                  {getLabel(opt)}
                 </CommandItem>
               ))}
             </CommandGroup>
