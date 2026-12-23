@@ -122,6 +122,8 @@ test.describe("owner page", () => {
     await expect(row(page, "Stefan")).toContainText("Isključen");
     await expect(row(page, "Jovan")).toContainText("Zaključan");
     await expect(row(page, "Jovan")).toContainText("Novi PIN ga odmah otključava");
+    await expect(row(page, "Jovan")).toContainText("Svako sledeće zaključavanje traje duže (5 min, 15 min, 1 h).");
+    await expect(row(page, "Jovan")).not.toContainText("5 minuta");
   });
 
   test("adds a worker, keeping the leading zero of the PIN", async ({ page }) => {

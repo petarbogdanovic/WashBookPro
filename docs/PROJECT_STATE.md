@@ -643,6 +643,13 @@ Referentni obrazac: booking flow (`web/app/book/[slug]/CategoryStep.tsx:61-63`, 
 - **B2 [važno], jeftinija usluga od rezervisane** (A2 Gate 11): razlog se ne traži, jer se cena
   poredi sa izabranom uslugom. Predlog za A3: pregled dana ističe pranja čija se usluga ili tablica
   razlikuje od rezervacije. Odobreno 2026-12-23.
+- **B3, rešeno u A4 Gate 2** (2026-12-23): zaključavanje traje 5 min, 15 min, pa 1 h. Brojač gasi nov PIN
+  od vlasnika, ili tačan PIN tek 24 h posle kraja poslednjeg zaključavanja. Migracija dodaje jednu kolonu.
+  Terminal pokazuje preostalo vreme i dugme „Imam novi PIN“. Hook `PASS` 763/763, Playwright 150/150,
+  pravi HTTP zahtevi: 300, 900, 3600, 3600 s. Reviewer: prepoznavanje po tekstu zamenjeno poljem `locked`,
+  pa `ODOBRENO`; design-reviewer: tastatura je skakala, pa `ODOBRENO`.
+  **Čeka Petra:** redni broj zaključavanja u istoriji promena menja tačan spisak polja u `SecurityAuditTests`.
+  Ostaje: između dve ispravne prijave radnika kolega i dalje ima do 4 pokušaja bez zaključavanja.
 - **B3 [važno], pogađanje PIN-a danima** (A2 Gate 11): zaključavanje je uvek 5 minuta. Predlog za A4:
   5 min, 15 min, 1 h; traži novu kolonu i izmenu ADR-032. Odobreno 2026-12-23.
 - **B6 [važno], zatrpavanje javnim rezervacijama** (A3 Gate 8): jedino ograničenje je 6 zahteva na 15

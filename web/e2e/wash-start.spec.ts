@@ -349,6 +349,119 @@ test("a locked worker sees a countdown", async ({ page }) => {
   await expect(keypadKey(page, "1")).toBeEnabled();
 });
 
+test("an hour of lock stays readable, also after sleep and reload", async ({ page }) => {
+  await mockApi(page);
+  let left = 3600;
+  await page.route("**/terminal/session", (route) =>
+    route.request().method() === "OPTIONS"
+      ? route.fallback()
+      : route.fulfill({
+          status: 429,
+          headers: CORS,
+          json: {
+            error: "Previše pogrešnih pokušaja. Sačekajte pa pokušajte ponovo.",
+            retryAfterSeconds: left,
+            locked: true,
+          },
+        }),
+  );
+  await open(page);
+  const lockOut = async () => {
+    await fillEntry(page, "BG123AB");
+    await circle(page, "Jovana").click();
+    await enterPin(page, PIN);
+  };
+  const countdown = page.getByTestId("lock-countdown");
+
+  // In both themes and orientations the keypad stays where it was and on screen.
+  for (const theme of ["light", "dark"]) {
+    for (const size of SIZES) {
+      await page.setViewportSize(size);
+      await page.evaluate((t) => localStorage.setItem("washbook_terminal_theme", t), theme);
+      await page.goto(TERMINAL);
+      await expect(page.locator("html")).toHaveAttribute("data-terminal-theme", theme);
+      await fillEntry(page, "BG123AB");
+      await circle(page, "Jovana").click();
+      await settle(page);
+      const before = (await keypadKey(page, "1").boundingBox())!.y;
+      await enterPin(page, PIN);
+      await expect(countdown).toHaveText("još 60 min");
+      await settle(page);
+      expect(Math.abs((await keypadKey(page, "1").boundingBox())!.y - before)).toBeLessThanOrEqual(1);
+      for (const last of [keypadKey(page, "0"), entry(page).getByRole("button", { name: "Obriši cifru" })]) {
+        await expect(last).toBeInViewport({ ratio: 1 });
+      }
+      await page.screenshot({ path: `${SCREENS}/wash-pin-locked-${theme}-${size.width}x${size.height}.png` });
+    }
+  }
+  await page.evaluate(() => localStorage.removeItem("washbook_terminal_theme"));
+  await page.setViewportSize(SIZES[0]);
+  await page.goto(TERMINAL);
+  await lockOut();
+
+  await expect(countdown).toHaveText("još 60 min");
+  await expect(entry(page).getByRole("alert")).toHaveText(
+    "Previše pogrešnih pokušaja. Sačekajte ili zatražite novi PIN od vlasnika.",
+  );
+
+  // A sleeping tablet: the time jumps, the timers fire only once and the idle
+  // worker is signed out. Picked again, the circle still has the real time left.
+  await page.clock.fastForward("35:00");
+  await circle(page, "Jovana").click();
+  await expect(countdown).toHaveText("još 25 min");
+  await page.clock.fastForward("24:30");
+  await circle(page, "Jovana").click();
+  await expect(countdown).toHaveText(/^0:(30|2\d)$/);
+
+  // After a reload the server says again how long is left.
+  left = 900;
+  await page.reload();
+  await expect(page.getByTestId("day-content")).toBeVisible();
+  await lockOut();
+  await expect(countdown).toHaveText("još 15 min");
+
+  // With a new PIN there is no need to wait.
+  const newPin = entry(page).getByRole("button", { name: "Imam novi PIN" });
+  expect((await newPin.boundingBox())!.height).toBeGreaterThanOrEqual(56);
+  await newPin.click();
+  await expect(countdown).toBeHidden();
+  await expect(keypadKey(page, "1")).toBeEnabled();
+});
+
+// The text alone must not decide: only the `locked` field does.
+test("a request limit does not offer a new PIN", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/terminal/session", (route) =>
+    route.request().method() === "OPTIONS"
+      ? route.fallback()
+      : route.fulfill({
+          status: 429,
+          headers: CORS,
+          json: { error: "Previše pokušaja. Pokušajte ponovo za nekoliko minuta.", retryAfterSeconds: 30 },
+        }),
+  );
+  await open(page);
+  await fillEntry(page, "BG123AB");
+  await circle(page, "Jovana").click();
+  await enterPin(page, PIN);
+
+  await expect(page.getByTestId("lock-countdown")).toBeVisible();
+  await expect(entry(page).getByRole("button", { name: "Imam novi PIN" })).toHaveCount(0);
+});
+
+test("a 429 without the locked field does not offer a new PIN, whatever it says", async ({ page }) => {
+  await mockApi(page);
+  await open(page);
+  await fillEntry(page, "BG123AB");
+  await circle(page, "Jovana").click();
+  // The shared fake answers "Zaključano." without `locked`.
+  await enterPin(page, "9999");
+
+  await expect(page.getByTestId("lock-countdown")).toBeVisible();
+  await expect(entry(page).getByRole("button", { name: "Imam novi PIN" })).toHaveCount(0);
+  await expect(entry(page)).not.toContainText("zatražite novi PIN");
+});
+
 test("a start from a reservation is filled in, and the service is only shown", async ({ page }) => {
   const api = await mockApi(page);
   api.reservations = [reservation("r1", 1, "Ana Anić", "NS456CD")];

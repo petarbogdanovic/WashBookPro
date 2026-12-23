@@ -68,22 +68,19 @@ public class TerminalController(
         var now = timeProvider.GetUtcNow();
         if (worker.IsLockedAt(now)) return Locked(worker.LockedUntil!.Value - now);
 
-        if (worker.LockedUntil is not null)
-        {
-            // The lock has expired: counting starts again.
-            worker.LockedUntil = null;
-            worker.FailedPinAttempts = 0;
-        }
+        // A full count without a running lockout means it is over: attempts start again.
+        if (worker.FailedPinAttempts >= WorkerPin.MaxFailedAttempts) worker.FailedPinAttempts = 0;
 
         var correct = WorkerPin.Verify(req.Pin!, worker.PinHash);
         if (correct)
         {
             worker.FailedPinAttempts = 0;
+            if (worker.LockedUntil <= now - WorkerPin.LockoutMemory) worker.LockoutCount = 0;
         }
         else if (++worker.FailedPinAttempts >= WorkerPin.MaxFailedAttempts)
         {
             // Postgres keeps microseconds; anything finer would make the audit row differ.
-            var lockedUntil = now + WorkerPin.LockDuration;
+            var lockedUntil = now + WorkerPin.LockDuration(++worker.LockoutCount);
             worker.LockedUntil = lockedUntil.AddTicks(-(lockedUntil.Ticks % TimeSpan.TicksPerMicrosecond));
 
             // One row per lockout: later attempts return above, under the same row lock.
@@ -102,8 +99,8 @@ public class TerminalController(
 
         if (!correct)
         {
-            return worker.LockedUntil is not null
-                ? Locked(WorkerPin.LockDuration)
+            return worker.IsLockedAt(now)
+                ? Locked(worker.LockedUntil!.Value - now)
                 : StatusCode(StatusCodes.Status403Forbidden, new
                 {
                     error = WrongPinError,
@@ -119,6 +116,7 @@ public class TerminalController(
         StatusCode(StatusCodes.Status429TooManyRequests, new
         {
             error = LockedError,
+            locked = true,
             retryAfterSeconds = (int)Math.Ceiling(remaining.TotalSeconds),
         });
 }

@@ -59,7 +59,10 @@ function LockCountdown({ until, onExpired }: { until: number; onExpired: () => v
 
   return (
     <p className="font-mono text-4xl font-semibold text-[var(--wb-danger)]" data-testid="lock-countdown">
-      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+      {/* A long lock in whole minutes: "59:12" could be read as hours. */}
+      {seconds >= 600
+        ? `još ${Math.ceil(seconds / 60)} min`
+        : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`}
     </p>
   );
 }
@@ -73,6 +76,8 @@ interface PadProps {
   prompt: string;
   message: string | null;
   lockedUntil: number | null;
+  // The wait is a PIN lockout, which a new PIN lifts, and not a request limit.
+  pinLocked: boolean;
   busy: boolean;
   onLockExpired: () => void;
   onBack: () => void;
@@ -80,7 +85,7 @@ interface PadProps {
 }
 
 // The PIN lives only in this component and is gone as soon as it is sent.
-export function PinPad({ worker, prompt, message, lockedUntil, busy, onLockExpired, onBack, onSubmit }: PadProps) {
+export function PinPad({ worker, prompt, message, lockedUntil, pinLocked, busy, onLockExpired, onBack, onSubmit }: PadProps) {
   const [pin, setPin] = useState("");
   const disabled = busy || lockedUntil !== null;
 
@@ -110,14 +115,13 @@ export function PinPad({ worker, prompt, message, lockedUntil, busy, onLockExpir
       </div>
 
       <div className="min-h-14 text-center">
-        {message ? (
+        {lockedUntil !== null ? null : message ? (
           <p role="alert" className="text-lg font-semibold text-[var(--wb-danger)]">
             {message}
           </p>
         ) : (
           <p className="text-lg text-[var(--wb-muted)]">{busy ? "Provera..." : prompt}</p>
         )}
-        {lockedUntil !== null && <LockCountdown key={lockedUntil} until={lockedUntil} onExpired={onLockExpired} />}
       </div>
 
       <div role="img" aria-label={`Uneto cifara: ${pin.length}`} className="flex justify-center gap-5 py-1">
@@ -131,26 +135,47 @@ export function PinPad({ worker, prompt, message, lockedUntil, busy, onLockExpir
         ))}
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
-        {KEYS.map((k) =>
-          k === "" ? (
-            <span key="empty" />
-          ) : k === "delete" ? (
-            <button
-              key={k}
-              type="button"
-              aria-label="Obriši cifru"
-              disabled={disabled}
-              onClick={() => setPin((p) => p.slice(0, -1))}
-              className={key}
-            >
-              <Delete className="size-8" />
-            </button>
-          ) : (
-            <button key={k} type="button" disabled={disabled} onClick={() => press(k)} className={key}>
-              {k}
-            </button>
-          ),
+      {/* A lock is shown over the keypad, so nothing moves when it starts or ends. */}
+      <div className="relative">
+        <div className="grid grid-cols-3 gap-3">
+          {KEYS.map((k) =>
+            k === "" ? (
+              <span key="empty" />
+            ) : k === "delete" ? (
+              <button
+                key={k}
+                type="button"
+                aria-label="Obriši cifru"
+                disabled={disabled}
+                onClick={() => setPin((p) => p.slice(0, -1))}
+                className={key}
+              >
+                <Delete className="size-8" />
+              </button>
+            ) : (
+              <button key={k} type="button" disabled={disabled} onClick={() => press(k)} className={key}>
+                {k}
+              </button>
+            ),
+          )}
+        </div>
+        {lockedUntil !== null && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 rounded-xl border border-[var(--wb-border-strong)] bg-[var(--wb-surface)] p-4 text-center">
+            <p role="alert" className="text-xl font-semibold text-[var(--wb-danger)]">
+              {pinLocked ? "Previše pogrešnih pokušaja. Sačekajte ili zatražite novi PIN od vlasnika." : message}
+            </p>
+            <LockCountdown key={lockedUntil} until={lockedUntil} onExpired={onLockExpired} />
+            {/* The tablet does not hear of a new PIN, the server decides on the next try. */}
+            {pinLocked && (
+              <button
+                type="button"
+                onClick={onLockExpired}
+                className="min-h-14 rounded-xl border border-[var(--wb-border-strong)] px-6 text-lg font-semibold"
+              >
+                Imam novi PIN
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>

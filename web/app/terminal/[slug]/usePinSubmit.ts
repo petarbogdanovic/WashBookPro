@@ -25,8 +25,8 @@ interface Options {
 export function usePinSubmit({ requestKey, missing, send, onAttempt, onSent, onRefused, reload, reopened }: Options) {
   const [picked, setPicked] = useState<TerminalWorker | null>(null);
   // Workers for whom the server asked to wait, with its own reason: a locked
-  // worker and a request limit are both answered with 429.
-  const [locks, setLocks] = useState<Record<string, { until: number; reason: string }>>({});
+  // worker and a request limit are both answered with 429, `locked` tells them apart.
+  const [locks, setLocks] = useState<Record<string, { until: number; reason: string; locked: boolean }>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // The request whose outcome is unknown, if the token may still retry it.
@@ -109,7 +109,7 @@ export function usePinSubmit({ requestKey, missing, send, onAttempt, onSent, onR
         setMessage(`${(err as ApiError).message} Preostalo pokušaja: ${body.attemptsLeft}.`);
       } else if (status === 429 && typeof body?.retryAfterSeconds === "number") {
         const until = Date.now() + body.retryAfterSeconds * 1000;
-        const next = { until, reason: (err as ApiError).message };
+        const next = { until, reason: (err as ApiError).message, locked: body.locked === true };
         setLocks((current) => ({ ...current, [picked.id]: next }));
       } else if (status === 0 || status >= 500) {
         setMessage(
@@ -149,6 +149,7 @@ export function usePinSubmit({ requestKey, missing, send, onAttempt, onSent, onR
     busy,
     lockedUntil: lock?.until ?? null,
     lockReason: lock?.reason ?? null,
+    pinLocked: lock?.locked ?? false,
     unanswered,
     edited,
     toCircles,
