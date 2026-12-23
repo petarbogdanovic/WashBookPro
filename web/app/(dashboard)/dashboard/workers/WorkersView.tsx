@@ -130,8 +130,9 @@ export function WorkersView() {
                 </div>
                 {worker.isActive && worker.isLocked && (
                   <p className="text-sm text-[var(--wb-muted)]">
-                    Zaključan posle pogrešnih pokušaja. Novi PIN ga odmah otključava, inače se sam
-                    otključava posle 5 minuta.
+                    PIN je zaključan posle pogrešnih pokušaja. Novi PIN ga odmah otključava, inače se sam
+                    otključava kada istekne vreme. Svako sledeće zaključavanje traje duže (5 min, 15 min,
+                    1 h).
                   </p>
                 )}
                 <div className="flex flex-wrap gap-2">

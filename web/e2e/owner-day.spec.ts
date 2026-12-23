@@ -747,6 +747,24 @@ test.describe("audit", () => {
     await expect.poll(() => api.gets).toContain(`/audit?date=${day(-1)}&important=false`);
   });
 
+  test("says which lockout of a worker it was, if the server does", async ({ page }) => {
+    const api = await mock(page);
+    const locked = (id: string, ...more: { field: string; old: null; new: number }[]) =>
+      entry(id, {
+        action: "worker.locked",
+        subject: { type: "Worker", id: "w1", label: "Jovana" },
+        changes: [{ field: "lockedUntil", old: null, new: at("12:00") }, ...more],
+      });
+    api.audit = [locked("1", { field: "lockoutCount", old: null, new: 3 }), locked("2")];
+    await page.goto("/dashboard/audit");
+
+    const items = list(page).getByRole("listitem");
+    await expect(items.nth(0)).toContainText(/zaključan do \d\d:\d\d, zaključavanje po redu: 3\./);
+    await expect(items.nth(1)).toContainText(/PIN zaključan posle pogrešnih pokušaja, zaključan do \d\d:\d\d\./);
+    await expect(items.nth(1)).not.toContainText("po redu");
+    await list(page).screenshot({ path: `${SCREENS}/audit-worker-locked.png`, animations: "disabled" });
+  });
+
   test("shows the empty and the error state", async ({ page }) => {
     const api = await mock(page);
     api.fail = true;

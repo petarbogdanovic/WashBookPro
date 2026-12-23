@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Phone } from "lucide-react";
 import {
     createReservation,
     ReservationConflictError,
@@ -13,9 +14,12 @@ import { BookingAction, BookingState } from "./bookingReducer";
 import { parseLocalDateString } from "./DateTimeStep";
 import { serviceLabel } from "./summary";
 import { saveBooking } from "./success/bookingStore";
+import { telHref } from "./WashHeader";
 
 interface Props {
     slug: string;
+    // The wash's number, offered when online booking is limited.
+    phone?: string | null;
     state: BookingState;
     dispatch: (action: BookingAction) => void;
 }
@@ -26,18 +30,21 @@ interface Props {
 // fetch triggered (see availabilityRefreshToken in bookingReducer.ts) — everything
 // else they typed survives. A 400 with a message shows it, with a way back to the
 // customer's data. Any other failure (network/500) is a plain inline message.
-export function ConfirmationStep({ slug, state, dispatch }: Props) {
+export function ConfirmationStep({ slug, phone, state, dispatch }: Props) {
     const router = useRouter();
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
     // The server refused what was typed, so the way back is offered with the message.
     const [rejected, setRejected] = useState(false);
+    // Too many attempts: calling the wash is the other way to a booking.
+    const [limited, setLimited] = useState(false);
 
     const handleConfirm = async () => {
         if (!state.slot || !state.serviceId) return;
         setSubmitting(true);
         setError(null);
         setRejected(false);
+        setLimited(false);
         try {
             const result = await createReservation({
                 tenantSlug: slug,
@@ -69,7 +76,8 @@ export function ConfirmationStep({ slug, state, dispatch }: Props) {
                 return;
             }
             if (err instanceof ReservationRateLimitError) {
-                setError("Previše pokušaja rezervacije. Pokušajte ponovo za nekoliko minuta.");
+                setError(err.serverMessage ?? "Previše pokušaja rezervacije. Pokušajte ponovo za nekoliko minuta.");
+                setLimited(true);
                 setSubmitting(false);
                 return;
             }
@@ -146,6 +154,15 @@ export function ConfirmationStep({ slug, state, dispatch }: Props) {
             {error && (
                 <div role="alert" className="text-sm">
                     <p className="text-[var(--wb-danger)]">{error}</p>
+                    {limited && phone && (
+                        <a
+                            href={telHref(phone)}
+                            className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-[var(--wb-accent)] underline"
+                        >
+                            <Phone className="size-4" aria-hidden />
+                            {phone}
+                        </a>
+                    )}
                     {rejected && (
                         <button
                             onClick={() => dispatch({ type: "JUMP_TO_STEP", step: 3 })}

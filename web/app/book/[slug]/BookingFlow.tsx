@@ -80,7 +80,7 @@ export default function BookingFlow({ slug }: Props) {
                         ) : state.step === 3 ? (
                             <CustomerDetailsStep slug={slug} state={state} dispatch={dispatch} />
                         ) : (
-                            <ConfirmationStep slug={slug} state={state} dispatch={dispatch} />
+                            <ConfirmationStep slug={slug} phone={tenant?.phone} state={state} dispatch={dispatch} />
                         )}
                     </div>
                     <SummarySidebar state={state} dispatch={dispatch} />
@@ -99,6 +99,7 @@ export default function BookingFlow({ slug }: Props) {
                     availabilityLoading={availabilityLoading}
                     availabilityError={availabilityError}
                     openingHours={tenant?.openingHours}
+                    phone={tenant?.phone}
                     state={state}
                     dispatch={dispatch}
                 />

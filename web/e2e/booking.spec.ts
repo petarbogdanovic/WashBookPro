@@ -252,6 +252,67 @@ test("a refused booking says why and leads back to what was typed", async ({ pag
   await expect(page.getByRole("button", { name: "Izmeni podatke" })).toHaveCount(0);
 });
 
+const DAILY_LIMIT = "Limit online rezervacija za danas je dostignut. Za termin možete pozvati autopraonicu.";
+const SHORT_LIMIT = "Previše pokušaja. Pokušajte ponovo za nekoliko minuta.";
+
+for (const size of SIZES) {
+  test(`a limited booking shows the server's text and keeps the data: ${size.width}x${size.height}`, async ({ page }) => {
+    await mockApi(page);
+    let body: object | undefined = { error: DAILY_LIMIT };
+    await page.route(`${API}/reservations`, (route) => {
+      if (route.request().method() === "OPTIONS") return route.fallback();
+      return route.fulfill({ status: 429, json: body, body: body ? undefined : "", headers: CORS });
+    });
+    await open(page, size);
+    await page.getByRole("button", { name: /Kombi — obično pranje/ }).click();
+    await dayCell(page, "2026-12-28").click();
+    await times(page).click();
+    await fillCustomer(page, "Marko Marković", "marko@example.com");
+    await page.getByRole("button", { name: "Dalje" }).click();
+    const confirm = page.getByRole("button", { name: "Potvrdi rezervaciju" });
+    const alert = page.getByRole("alert").filter({ visible: true }).filter({ hasText: /\S/ });
+    const call = alert.getByRole("link", { name: "018/123-456" });
+
+    await confirm.click();
+    await expect(alert).toContainText(DAILY_LIMIT);
+    await expect(call).toHaveAttribute("href", "tel:018123456");
+    for (const typed of [/^Marko Marković$/, /^\+381601234567$/, /^marko@example\.com$/]) {
+      await expect(page.getByRole("definition").filter({ hasText: typed })).toBeVisible();
+    }
+    await expect(confirm).toBeEnabled();
+    await page.screenshot({ path: `${screens()}/booking-daily-limit-${size.width}x${size.height}.png`, fullPage: true });
+
+    body = { error: SHORT_LIMIT };
+    await confirm.click();
+    await expect(alert).toContainText(SHORT_LIMIT);
+    await expect(call).toHaveAttribute("href", "tel:018123456");
+
+    body = undefined;
+    await confirm.click();
+    await expect(alert).toContainText("Previše pokušaja rezervacije. Pokušajte ponovo za nekoliko minuta.");
+    await expect(call).toHaveAttribute("href", "tel:018123456");
+  });
+}
+
+test("a limited booking at a wash without a phone offers no call", async ({ page }) => {
+  await mockApi(page, { phone: "" });
+  await page.route(`${API}/reservations`, (route) => {
+    if (route.request().method() === "OPTIONS") return route.fallback();
+    return route.fulfill({ status: 429, json: { error: DAILY_LIMIT }, headers: CORS });
+  });
+  await open(page);
+  await page.getByRole("button", { name: /Kombi — obično pranje/ }).click();
+  await dayCell(page, "2026-12-28").click();
+  await times(page).click();
+  await fillCustomer(page, "Marko Marković", "marko@example.com");
+  await page.getByRole("button", { name: "Dalje" }).click();
+  await page.getByRole("button", { name: "Potvrdi rezervaciju" }).click();
+
+  const alert = page.getByRole("alert").filter({ visible: true }).filter({ hasText: /\S/ });
+  await expect(alert).toHaveText(DAILY_LIMIT);
+  await expect(alert.getByRole("link")).toHaveCount(0);
+});
+
 test("a name or a plate with a link or an address does not go on", async ({ page }) => {
   const api = await mockApi(page);
   await open(page);

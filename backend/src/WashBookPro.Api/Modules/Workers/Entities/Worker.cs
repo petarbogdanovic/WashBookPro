@@ -14,7 +14,10 @@ public class Worker : ITenantScoped
     public string PinHash { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
     public int FailedPinAttempts { get; set; }
+    // End of the last lockout; it stays after the lockout is over.
     public DateTimeOffset? LockedUntil { get; set; }
+    // Lockouts in a row (ADR-032). Time alone does not clear it.
+    public int LockoutCount { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 
     public bool IsLockedAt(DateTimeOffset now) => LockedUntil > now;

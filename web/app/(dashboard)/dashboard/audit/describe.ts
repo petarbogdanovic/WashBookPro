@@ -44,6 +44,7 @@ function value(field: string, raw: AuditValue, subject: string): string {
 }
 
 function changeText({ field, old, new: next }: AuditItem["changes"][number], subject: string) {
+  if (field === "lockoutCount") return `zaključavanje po redu: ${value(field, next, subject)}`;
   const label = FIELDS[field] ?? "drugi podatak";
   if (old == null) return `${label} ${value(field, next, subject)}`;
   return `${label} ${value(field, old, subject)} → ${value(field, next, subject)}`;

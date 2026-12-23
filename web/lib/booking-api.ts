@@ -88,11 +88,12 @@ export class ReservationConflictError extends Error {
     }
 }
 
-// Thrown for 429: too many booking attempts from this IP address in the current
-// window (backend RateLimiting:Reservations). Nothing to fix in the form; the
-// customer has to wait.
+// Thrown for 429: too many booking attempts from this IP address, in either of the
+// two windows (backend RateLimiting:Reservations, the short one, and
+// RateLimiting:ReservationsDaily). Nothing to fix in the form. serverMessage is the
+// server's text for the customer, which says which limit it is; null if unreadable.
 export class ReservationRateLimitError extends Error {
-    constructor() {
+    constructor(readonly serverMessage: string | null) {
         super("Too many reservation attempts");
         this.name = "ReservationRateLimitError";
     }
@@ -135,7 +136,10 @@ export async function createReservation(payload: CreateReservationPayload): Prom
     });
 
     if (res.status === 409) throw new ReservationConflictError();
-    if (res.status === 429) throw new ReservationRateLimitError();
+    if (res.status === 429) {
+        const body = await res.json().catch(() => null);
+        throw new ReservationRateLimitError(typeof body?.error === "string" && body.error ? body.error : null);
+    }
     if (res.status === 400) {
         const body = await res.json().catch(() => null);
         if (typeof body?.error === "string" && body.error) throw new ReservationRejectedError(body.error);

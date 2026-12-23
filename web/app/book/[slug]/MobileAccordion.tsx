@@ -19,6 +19,7 @@ interface Props {
     availabilityLoading: boolean;
     availabilityError: boolean;
     openingHours?: OpeningHoursDay[];
+    phone?: string | null;
     state: BookingState;
     dispatch: (action: BookingAction) => void;
 }
@@ -38,6 +39,7 @@ export function MobileAccordion({
     availabilityLoading,
     availabilityError,
     openingHours,
+    phone,
     state,
     dispatch,
 }: Props) {
@@ -73,7 +75,7 @@ export function MobileAccordion({
                             ) : meta.step === 3 ? (
                                 <CustomerDetailsStep slug={slug} state={state} dispatch={dispatch} />
                             ) : (
-                                <ConfirmationStep slug={slug} state={state} dispatch={dispatch} />
+                                <ConfirmationStep slug={slug} phone={phone} state={state} dispatch={dispatch} />
                             )}
                         </div>
                     );

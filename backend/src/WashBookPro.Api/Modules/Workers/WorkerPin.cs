@@ -4,7 +4,18 @@ public static class WorkerPin
 {
     public const int Length = 4;
     public const int MaxFailedAttempts = 5;
-    public static readonly TimeSpan LockDuration = TimeSpan.FromMinutes(5);
+
+    // How long after the end of a lockout a correct PIN forgets the lockouts before it.
+    // Not sooner, or every sign-in of the worker would give a guesser a fresh start.
+    public static readonly TimeSpan LockoutMemory = TimeSpan.FromHours(24);
+
+    // Each lockout in a row lasts longer; from the third on it stays at an hour.
+    public static TimeSpan LockDuration(int lockoutCount) => lockoutCount switch
+    {
+        <= 1 => TimeSpan.FromMinutes(5),
+        2 => TimeSpan.FromMinutes(15),
+        _ => TimeSpan.FromHours(1),
+    };
 
     public const string FormatError = "PIN mora imati tačno 4 cifre.";
 

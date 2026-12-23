@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -421,7 +422,201 @@ public sealed class WorkerPinTests(PostgresFixture fixture)
         Assert.Equal(HttpStatusCode.OK, (await StartSessionAsync(client, workerId, "7350")).StatusCode);
     }
 
+    // ---- lockouts in a row ---------------------------------------------------------
+
+    [Fact]
+    public async Task Each_lockout_in_a_row_lasts_longer_up_to_an_hour()
+    {
+        var clock = new ManualTimeProvider();
+        using var factory = LockoutFactory(clock);
+        var tenant = await _data.CreateTenantAsync();
+        var workerId = await CreateWorkerAsync(tenant, "Marko");
+        using var client = factory.CreateClient();
+        await SignInAsync(client, tenant, "Worker");
+
+        var ends = new List<DateTimeOffset>();
+        foreach (var seconds in new[] { 300, 900, 3600, 3600 })
+        {
+            // A lockout that is over gives all five attempts again.
+            await LockAsync(client, workerId, seconds);
+            var stored = await GetWorkerAsync(workerId);
+            Assert.Equal(ends.Count + 1, stored.LockoutCount);
+            ends.Add(stored.LockedUntil!.Value);
+
+            clock.Advance(TimeSpan.FromSeconds(seconds - 1));
+            await AssertLockedAsync(await StartSessionAsync(client, workerId, Pin), 1);
+            clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        using var scope = fixture.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var rows = await db.AuditLogs.IgnoreQueryFilters()
+            .Where(a => a.EntityId == workerId)
+            .OrderBy(a => a.At)
+            .ToListAsync(Ct);
+        Assert.All(rows, row =>
+        {
+            Assert.Equal(("worker.locked", tenant.Id), (row.Action, row.TenantId));
+            Assert.Null(row.ActorWorkerId);
+            Assert.Null(row.OldValue);
+        });
+        Assert.Equal(ends, rows.Select(row =>
+            JsonDocument.Parse(row.NewValue!).RootElement.GetProperty("lockedUntil").GetDateTimeOffset()));
+    }
+
+    [Fact]
+    public async Task Correct_pin_forgets_the_lockouts_only_a_day_after_the_last_one_ended()
+    {
+        var clock = new ManualTimeProvider();
+        using var factory = LockoutFactory(clock);
+        var tenant = await _data.CreateTenantAsync();
+        var workerId = await CreateWorkerAsync(tenant, "Marko");
+        using var client = factory.CreateClient();
+        await SignInAsync(client, tenant, "Worker");
+        await LockAsync(client, workerId, 300);
+
+        clock.Advance(TimeSpan.FromMinutes(5) + TimeSpan.FromHours(1));
+        Assert.Equal(HttpStatusCode.OK, (await StartSessionAsync(client, workerId, Pin)).StatusCode);
+        Assert.Equal(1, (await GetWorkerAsync(workerId)).LockoutCount);
+        await LockAsync(client, workerId, 900);
+
+        clock.Advance(TimeSpan.FromMinutes(15) + TimeSpan.FromHours(24) - TimeSpan.FromSeconds(1));
+        Assert.Equal(HttpStatusCode.OK, (await StartSessionAsync(client, workerId, Pin)).StatusCode);
+        Assert.Equal(2, (await GetWorkerAsync(workerId)).LockoutCount);
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(HttpStatusCode.OK, (await StartSessionAsync(client, workerId, Pin)).StatusCode);
+        Assert.Equal(0, (await GetWorkerAsync(workerId)).LockoutCount);
+        await LockAsync(client, workerId, 300);
+    }
+
+    [Fact]
+    public async Task Time_alone_does_not_forget_the_lockouts()
+    {
+        var clock = new ManualTimeProvider();
+        using var factory = LockoutFactory(clock);
+        var tenant = await _data.CreateTenantAsync();
+        var workerId = await CreateWorkerAsync(tenant, "Marko");
+        using var client = factory.CreateClient();
+        await SignInAsync(client, tenant, "Worker");
+        await LockAsync(client, workerId, 300);
+
+        clock.Advance(TimeSpan.FromDays(3));
+
+        await LockAsync(client, workerId, 900);
+    }
+
+    [Fact]
+    public async Task A_new_pin_forgets_the_lockouts()
+    {
+        var clock = new ManualTimeProvider();
+        using var factory = LockoutFactory(clock);
+        var tenant = await _data.CreateTenantAsync();
+        var workerId = await CreateWorkerAsync(tenant, "Marko");
+        using var client = factory.CreateClient();
+        await SignInAsync(client, tenant, "Owner");
+        await LockAsync(client, workerId, 300);
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await LockAsync(client, workerId, 900);
+
+        var change = await client.PutAsJsonAsync($"/workers/{workerId}/pin", new { pin = "7350" }, Ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, change.StatusCode);
+        var stored = await GetWorkerAsync(workerId);
+        Assert.Equal((0, 0), (stored.LockoutCount, stored.FailedPinAttempts));
+        Assert.Null(stored.LockedUntil);
+        await LockAsync(client, workerId, 300);
+    }
+
+    [Fact]
+    public async Task Deactivating_and_reactivating_keeps_the_lockout()
+    {
+        var clock = new ManualTimeProvider();
+        using var factory = LockoutFactory(clock);
+        var tenant = await _data.CreateTenantAsync();
+        var workerId = await CreateWorkerAsync(tenant, "Marko");
+        using var client = factory.CreateClient();
+        await SignInAsync(client, tenant, "Owner");
+        await LockAsync(client, workerId, 300);
+
+        await client.PatchAsJsonAsync($"/workers/{workerId}", new { isActive = false }, Ct);
+        var reactivated = await ReadJsonAsync(
+            await client.PatchAsJsonAsync($"/workers/{workerId}", new { isActive = true }, Ct));
+
+        Assert.True(reactivated.GetProperty("isLocked").GetBoolean());
+        await AssertLockedAsync(await StartSessionAsync(client, workerId, Pin), 300);
+        clock.Advance(TimeSpan.FromMinutes(5));
+        var list = await ReadJsonAsync(await client.GetAsync("/workers", Ct));
+        Assert.False(list[0].GetProperty("isLocked").GetBoolean());
+        await LockAsync(client, workerId, 900);
+    }
+
+    [Fact]
+    public async Task Parallel_wrong_pins_raise_the_lockout_count_once()
+    {
+        var clock = new ManualTimeProvider();
+        using var factory = LockoutFactory(clock);
+        var tenant = await _data.CreateTenantAsync();
+        var workerId = await CreateWorkerAsync(tenant, "Marko");
+        using var client = factory.CreateClient();
+        await SignInAsync(client, tenant, "Worker");
+        await LockAsync(client, workerId, 300);
+        clock.Advance(TimeSpan.FromMinutes(5));
+
+        var responses = await Task.WhenAll(
+            Enumerable.Range(0, 10).Select(_ => StartSessionAsync(client, workerId, WrongPin)));
+
+        Assert.Equal(4, responses.Count(r => r.StatusCode == HttpStatusCode.Forbidden));
+        foreach (var response in responses.Where(r => r.StatusCode != HttpStatusCode.Forbidden))
+            await AssertLockedAsync(response, 900);
+        Assert.Equal(2, (await GetWorkerAsync(workerId)).LockoutCount);
+    }
+
+    [Fact]
+    public async Task Lockouts_of_one_worker_do_not_affect_others()
+    {
+        var clock = new ManualTimeProvider();
+        using var factory = LockoutFactory(clock);
+        var a = await _data.CreateTenantAsync();
+        var b = await _data.CreateTenantAsync();
+        var locked = await CreateWorkerAsync(a, "Marko");
+        var colleague = await CreateWorkerAsync(a, "Ana");
+        var foreign = await CreateWorkerAsync(b, "Marko");
+        using var client = factory.CreateClient();
+        await SignInAsync(client, a, "Worker");
+        await LockAsync(client, locked, 300);
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await LockAsync(client, locked, 900);
+
+        foreach (var id in new[] { colleague, foreign })
+        {
+            var stored = await GetWorkerAsync(id);
+            Assert.Equal((0, 0), (stored.LockoutCount, stored.FailedPinAttempts));
+            Assert.Null(stored.LockedUntil);
+        }
+
+        await LockAsync(client, colleague, 300);
+        await SignInAsync(client, b, "Worker");
+        await LockAsync(client, foreign, 300);
+    }
+
     // ---- helpers -------------------------------------------------------------------
+
+    // These tests send more attempts than the terminal rate limit allows in a minute.
+    private WebApplicationFactory<Program> LockoutFactory(TimeProvider clock) =>
+        fixture.Factory.WithWebHostBuilder(b =>
+        {
+            b.UseSetting("RateLimiting:TerminalSession:PermitLimit", "100000");
+            b.ConfigureTestServices(s => s.AddSingleton(clock));
+        });
+
+    // Five wrong PINs from a clean count; the fifth locks for the given time.
+    private static async Task LockAsync(HttpClient client, Guid workerId, int seconds)
+    {
+        foreach (var expected in new[] { 4, 3, 2, 1 })
+            await AssertWrongAsync(await StartSessionAsync(client, workerId, WrongPin), expected);
+        await AssertLockedAsync(await StartSessionAsync(client, workerId, WrongPin), seconds);
+    }
 
     private static async Task ExecuteAsync(NpgsqlConnection connection, string sql, Guid workerId)
     {
@@ -511,6 +706,7 @@ public sealed class WorkerPinTests(PostgresFixture fixture)
         Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
         var body = await ReadJsonAsync(response);
         Assert.Equal(retryAfterSeconds, body.GetProperty("retryAfterSeconds").GetInt32());
+        Assert.True(body.GetProperty("locked").GetBoolean());
         Assert.False(string.IsNullOrEmpty(body.GetProperty("error").GetString()));
     }
 

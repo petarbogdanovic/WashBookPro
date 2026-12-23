@@ -15,7 +15,7 @@ interface Props {
 }
 
 export default function WorkerStep({ flow, workers, title, prompt, children }: Props) {
-  const { session, canRetry, picked, message, busy, lockedUntil, lockReason } = flow;
+  const { session, canRetry, picked, message, busy, lockedUntil, lockReason, pinLocked } = flow;
 
   if (canRetry && session) {
     return (
@@ -52,6 +52,7 @@ export default function WorkerStep({ flow, workers, title, prompt, children }: P
         prompt={prompt}
         message={lockReason ?? message}
         lockedUntil={lockedUntil}
+        pinLocked={pinLocked}
         busy={busy}
         onLockExpired={flow.unlock}
         onBack={flow.toCircles}
