@@ -167,10 +167,13 @@ public sealed class ReservationStatusAuditTests(PostgresFixture fixture)
         var reservation = await PastAsync(s);
         var booking = Booking(s, PastStart, email: "kupac@tests.local");
         booking["tenantSlug"] = s.Tenant.Slug;
+        // Online booking is refused for a slot about to start: it is asked an hour before.
+        using var early = FixedClock.Factory(fixture, new DateTimeOffset(PastStart.AddHours(-1)));
+        using var online = early.CreateClient();
 
-        var taken = await s.Client.PostAsJsonAsync("/reservations", booking, Ct);
+        var taken = await online.PostAsJsonAsync("/reservations", booking, Ct);
         await ActAsync(s, action, reservation.Id);
-        var free = await s.Client.PostAsJsonAsync("/reservations", booking, Ct);
+        var free = await online.PostAsJsonAsync("/reservations", booking, Ct);
 
         Assert.Equal(HttpStatusCode.Conflict, taken.StatusCode);
         Assert.Equal(HttpStatusCode.Created, free.StatusCode);

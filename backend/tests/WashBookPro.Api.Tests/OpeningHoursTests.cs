@@ -75,7 +75,7 @@ public sealed class OpeningHoursTests(PostgresFixture fixture)
         using var client = fixture.Factory.CreateClient();
         var tenant = await client.GetFromJsonAsync<JsonElement>($"/tenants/by-slug/{s.Tenant.Slug}", Ct);
         Assert.Equal(
-            ["id", "name", "slug", "address", "phone", "openingTime", "closingTime", "openingHours"],
+            ["id", "name", "slug", "address", "phone", "openingTime", "closingTime", "openingHours", "brandColor", "logoVersion"],
             tenant.EnumerateObject().Select(p => p.Name));
         Assert.Equal("08:00", tenant.GetProperty("openingTime").GetString());
         Assert.Equal("18:00", tenant.GetProperty("closingTime").GetString());
@@ -186,7 +186,8 @@ public sealed class OpeningHoursTests(PostgresFixture fixture)
     [InlineData("2030-01-15T22:00:00Z", HttpStatusCode.Conflict)]
     public async Task Online_booking_has_to_fit_inside_the_hours(string startsAt, HttpStatusCode expected)
     {
-        using var s = await CreateAsync(fixture);
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var s = await CreateAsync(fixture, factory);
 
         var response = await BookAsync(s, s.Client, startsAt);
 
@@ -196,7 +197,8 @@ public sealed class OpeningHoursTests(PostgresFixture fixture)
     [Fact]
     public async Task Online_booking_follows_the_weekday_and_refuses_a_closed_day()
     {
-        using var s = await CreateAsync(fixture);
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var s = await CreateAsync(fixture, factory);
         await s.Data.SetOpeningHoursAsync(s.Tenant.Id, 2, null, null);
         await s.Data.SetOpeningHoursAsync(s.Tenant.Id, 3, new TimeOnly(19, 0), new TimeOnly(21, 0));
 
@@ -222,7 +224,8 @@ public sealed class OpeningHoursTests(PostgresFixture fixture)
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 
-    // The clock stands at 09:00Z. A 30 + 60 minute wash from 08:50Z runs until 10:20Z.
+    // A 30 + 60 minute wash from 08:50Z runs until 10:20Z. The clock stands at 08:00Z, early
+    // enough for every slot here to be bookable online.
     [Theory]
     [InlineData("2030-01-15T08:20:00Z", HttpStatusCode.Created)]
     [InlineData("2030-01-15T08:25:00Z", HttpStatusCode.Conflict)]
@@ -233,7 +236,7 @@ public sealed class OpeningHoursTests(PostgresFixture fixture)
         using var s = await CreateAsync(fixture);
         await s.Data.CreateWashAsync(
             s.Tenant.Id, s.Bay.Id, s.Service.Id, Utc("2030-01-15T08:50:00Z"), extraMinutes: [60]);
-        using var factory = FixedClock.Factory(fixture, Utc("2030-01-15T09:00:00Z"));
+        using var factory = FixedClock.Factory(fixture, Utc("2030-01-15T08:00:00Z"));
         using var client = factory.CreateClient();
 
         var response = await BookAsync(s, client, startsAt);
@@ -244,7 +247,7 @@ public sealed class OpeningHoursTests(PostgresFixture fixture)
     // Started at 07:00Z for 30 minutes and still running at 09:00Z.
     [Theory]
     [InlineData("2030-01-15T08:45:00Z", HttpStatusCode.Conflict)]
-    [InlineData("2030-01-15T09:00:00Z", HttpStatusCode.Created)]
+    [InlineData("2030-01-15T09:20:00Z", HttpStatusCode.Created)]
     public async Task A_late_wash_blocks_only_up_to_now(string startsAt, HttpStatusCode expected)
     {
         using var s = await CreateAsync(fixture);
@@ -266,7 +269,7 @@ public sealed class OpeningHoursTests(PostgresFixture fixture)
         using var factory = FixedClock.Factory(fixture, Utc("2030-01-15T09:00:00Z"));
         using var client = factory.CreateClient();
 
-        var otherBay = await BookAsync(s, client, "2030-01-15T09:00:00Z", bayId: other.Id);
+        var otherBay = await BookAsync(s, client, "2030-01-15T09:20:00Z", bayId: other.Id);
         var phone = await BookAsync(s, s.Client, "2030-01-15T09:00:00Z", walkIn: true);
 
         Assert.Equal(HttpStatusCode.Created, otherBay.StatusCode);

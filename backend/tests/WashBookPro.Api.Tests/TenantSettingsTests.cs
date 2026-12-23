@@ -47,6 +47,7 @@ public sealed class TenantSettingsTests(PostgresFixture fixture)
         using var s = await OwnerAsync();
         using var client = fixture.Factory.CreateClient();
         var first = await s.Client.GetFromJsonAsync<JsonElement>(Url, Ct);
+        var publicBefore = await client.GetFromJsonAsync<JsonElement>($"/tenants/by-slug/{s.Tenant.Slug}", Ct);
 
         var response = await s.Client.PutAsJsonAsync(Url, new
         {
@@ -60,15 +61,14 @@ public sealed class TenantSettingsTests(PostgresFixture fixture)
         Assert.Equal(
             ["name", "slug", "address", "phone", "brandColor", "logoVersion"],
             first.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(JsonValueKind.Null, publicBefore.GetProperty("brandColor").ValueKind);
+        Assert.Equal(JsonValueKind.Null, publicBefore.GetProperty("logoVersion").ValueKind);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var saved = await JsonAsync(response);
         Assert.Equal(("Perić", s.Tenant.Slug, "Obrenovićeva 1", "018/123-456", "#1a2B3c"), Values(saved));
         Assert.Equal(saved.GetRawText(), (await s.Client.GetFromJsonAsync<JsonElement>(Url, Ct)).GetRawText());
         var after = await client.GetFromJsonAsync<JsonElement>($"/tenants/by-slug/{s.Tenant.Slug}", Ct);
-        Assert.Equal(
-            ("Perić", "Obrenovićeva 1", "018/123-456"),
-            (after.GetProperty("name").GetString(), after.GetProperty("address").GetString(),
-                after.GetProperty("phone").GetString()));
+        Assert.Equal(("Perić", s.Tenant.Slug, "Obrenovićeva 1", "018/123-456", "#1a2B3c"), Values(after));
     }
 
     [Theory]
@@ -221,7 +221,9 @@ public sealed class TenantSettingsTests(PostgresFixture fixture)
         Assert.Equal($"\"{version}\"", response.Headers.ETag!.Tag);
         Assert.False(response.Headers.Contains("Cross-Origin-Resource-Policy"));
         var settings = await s.Client.GetFromJsonAsync<JsonElement>(Url, Ct);
+        var tenant = await client.GetFromJsonAsync<JsonElement>($"/tenants/by-slug/{s.Tenant.Slug}", Ct);
         Assert.Equal(version, settings.GetProperty("logoVersion").GetString());
+        Assert.Equal(version, tenant.GetProperty("logoVersion").GetString());
     }
 
     public static TheoryData<string, string?> Forged()
@@ -305,6 +307,8 @@ public sealed class TenantSettingsTests(PostgresFixture fixture)
             Assert.Equal(HttpStatusCode.NoContent, (await s.Client.DeleteAsync(LogoUrl, Ct)).StatusCode);
         Assert.Empty(await LogosAsync(s));
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"{PublicLogo(s)}?v={second}", Ct)).StatusCode);
+        var tenant = await client.GetFromJsonAsync<JsonElement>($"/tenants/by-slug/{s.Tenant.Slug}", Ct);
+        Assert.Equal(JsonValueKind.Null, tenant.GetProperty("logoVersion").ValueKind);
     }
 
     [Fact]
@@ -510,7 +514,8 @@ public sealed class TenantSettingsTests(PostgresFixture fixture)
     [Fact]
     public async Task A_booking_email_carries_the_new_data()
     {
-        using var s = await OwnerAsync();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var s = await OwnerAsync(factory);
         var name = $"Kod <Pere> & \"Sina\" {Guid.NewGuid():N}";
         await s.Client.PutAsJsonAsync(Url, Body(name: name, address: "Nova 5", phone: "018 777"), Ct);
 
@@ -551,9 +556,9 @@ public sealed class TenantSettingsTests(PostgresFixture fixture)
     // ---- helpers ------------------------------------------------------------------------
 
     // Signed in with the account, not with a PIN.
-    private async Task<WashScenario> OwnerAsync()
+    private async Task<WashScenario> OwnerAsync(WebApplicationFactory<Program>? factory = null)
     {
-        var scenario = await CreateAsync(fixture, role: "Owner");
+        var scenario = await CreateAsync(fixture, factory, role: "Owner");
         scenario.UseStaffToken();
         return scenario;
     }

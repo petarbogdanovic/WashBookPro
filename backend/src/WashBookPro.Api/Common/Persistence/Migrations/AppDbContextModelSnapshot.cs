@@ -588,6 +588,9 @@ namespace WashBookPro.Api.Common.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTimeOffset?>("LastFailedPinAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset?>("LockedUntil")
                         .HasColumnType("timestamp with time zone");
 
@@ -605,6 +608,9 @@ namespace WashBookPro.Api.Common.Persistence.Migrations
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("TotalFailedPinAttempts")
+                        .HasColumnType("integer");
 
                     b.HasKey("Id");
 

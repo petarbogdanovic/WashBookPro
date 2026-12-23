@@ -57,7 +57,8 @@ public sealed class SecurityAuditTests(PostgresFixture fixture)
         Assert.Null(row.OldValue);
         Assert.Null(row.Reason);
         var value = JsonDocument.Parse(row.NewValue!).RootElement;
-        Assert.Equal(["lockedUntil"], value.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["lockedUntil", "lockoutCount"], value.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(1, value.GetProperty("lockoutCount").GetInt32());
         var stored = await s.QueryAsync(db =>
             db.Workers.IgnoreQueryFilters().SingleAsync(w => w.Id == victim, Ct));
         Assert.Equal(stored.LockedUntil, value.GetProperty("lockedUntil").GetDateTimeOffset());
@@ -210,7 +211,8 @@ public sealed class SecurityAuditTests(PostgresFixture fixture)
     [InlineData("/reservations/walk-in")]
     public async Task Fields_at_their_maximum_are_accepted(string path)
     {
-        using var s = await CreateAsync(fixture);
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var s = await CreateAsync(fixture, factory);
         var body = Booking(s);
         body["customerName"] = new string('a', 201);
         body["customerPhone"] = new string('1', 50);
@@ -237,7 +239,8 @@ public sealed class SecurityAuditTests(PostgresFixture fixture)
     [InlineData("/reservations/walk-in", "notes", 501)]
     public async Task A_field_over_its_maximum_is_400_and_stores_nothing(string path, string field, int length)
     {
-        using var s = await CreateAsync(fixture);
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var s = await CreateAsync(fixture, factory);
         var body = Booking(s);
         body[field] = field == "customerEmail" ? new string('a', length - 5) + "@x.rs" : new string('A', length);
 

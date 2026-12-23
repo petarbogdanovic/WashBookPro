@@ -13,6 +13,10 @@ public sealed class MovableClock : TimeProvider
 
     public MovableClock(string utc) => Set(utc);
 
+    // For public bookings on the test dates in January 2030: online booking reaches
+    // only 60 days ahead.
+    public static MovableClock BeforeTestBookings() => new("2030-01-01T09:00:00Z");
+
     public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
 
     public void Set(string utc) => Interlocked.Exchange(ref _ticks, Utc(utc).Ticks);

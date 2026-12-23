@@ -2,8 +2,8 @@
 
 **Poslednje ažuriranje:** 2026-12-23
 **Aktivan developer:** Solo (Petar Bogdanović)
-**Trenutna faza:** Faza A. A2 je spojen, A3 je u PR-u i čeka tri Petrove odluke (vidi A3, Gate 8),
-a sledi A4. Testovi 2026-12-23: backend 756/756, Playwright 253/253.
+**Trenutna faza:** Faza A. A2, A3 i A4 su spojeni (PR #3, #4, #5). Dopune A4 su na grani
+`sprint/A4-dopune`. Testovi 2026-12-23: backend 823/823, Playwright 265/265.
 Sprintovi A2, A3 i A4 su odobreni da idu jedan za drugim (Petar, 2026-12-22).
 Cilj je Kapija A → B do 10. januara 2027.
 
@@ -79,7 +79,8 @@ odobrenje, commit.
 | 4 | Serilog + Seq (dev), bez emaila u logovima | ✅ `ad69d6e` |
 | 5 | Sentry (backend + web), ADR-030 „Praćenje grešaka i logovi", Sentry u `CLAUDE.md` External Services | ✅ `b105071` |
 
-Napomena za Gate 5: u repou nije zabeleženo da je namerna test greška sa backenda i iz
+Petar potvrdio 2026-12-23: obaveštenje o test grešci je stiglo iz Sentry-ja na mejl.
+Ranija napomena za Gate 5: u repou nije zabeleženo da je namerna test greška sa backenda i iz
 web-a stigla u Sentry (provera iz odluka ispod). Petar potvrđuje ili se ponavlja uz DSN-ove.
 
 **Gate 5 — odluke koje su već donete (2026-11-09):**
@@ -568,17 +569,20 @@ prvobitnog plana, na Petrov zahtev).
 
 ## Sprint A4 — plan po gate-ovima
 
-Grana je `sprint/A4`, iz `sprint/A3`. Sprint je unapred odobren (2026-12-22), a podela na gate-ove i
-komande su **predlog koji Petar potvrđuje**. Gate-ovi 1–3 rešavaju već prihvaćene nalaze.
+Grana je `sprint/A4`, iz `sprint/A3` (spojeno), a dopune su na `sprint/A4-dopune`. Podelu na gate-ove je
+Petar potvrdio 2026-12-23.
 
 | Gate | Zadatak | Agent | Gate komanda | Stanje |
 |---|---|---|---|---|
-| 1 | S1: izgubljen odgovor na osvežavanje tokena ne odjavljuje tablet. | backend-dev | `dotnet test --filter "FullyQualifiedName~RefreshGrace"` | gotovo na grani `sprint/A4-prijava` (PR #4), čeka dopunu ADR-005 |
+| 1 | S1: izgubljen odgovor na osvežavanje tokena ne odjavljuje tablet. | backend-dev | `dotnet test --filter "FullyQualifiedName~RefreshGrace"` | gotovo, PR #4; dopuna ADR-005 odobrena i spojena |
 | 2 | B3: zaključavanje PIN-a raste (5 min, 15 min, 1 h), ADR-032. | backend-dev, frontend-dev | `dotnet test --filter "FullyQualifiedName~WorkerPin"`, `playwright test workers wash-start` | gotovo, `d725ac4` |
 | 3 | B6: dnevni limit javnih rezervacija, IPv6 po /64. | backend-dev | `dotnet test --filter "FullyQualifiedName~RateLimiting"` | gotovo, `8d28146` |
-| 4 | Backup baze i probano vraćanje, uputstvo za puštanje. | čeka Petra (izmene u `infra/`) | vraćanje kopije u zasebnu bazu i poređenje broja redova | nacrt skripti probano radi na dev bazi, nije u repou |
-| 5 | Uputstvo za radnike na jednoj strani. | čeka Petra (tekst) | pregled na papiru | nacrt je poslat Petru |
-| 6 | Završna provera i PR. | orchestrator | svi testovi, Playwright i CI zeleni | backend 779/779, Playwright 260/260; CI se vidi u PR-u |
+| 4 | Backup baze i probano vraćanje, kopija van servera, uputstvo za puštanje (`infra/PUSTANJE-I-BACKUP.md`). | orchestrator (Petar dozvolio samo nove fajlove u `infra/`) | vraćanje kopije u zasebnu bazu i poređenje broja redova | gotovo: 200000/200000 redova; oštećena kopija i pogrešna potvrda ne menjaju pravu bazu |
+| 5 | Uputstvo za radnike na jednoj strani (`docs/uputstvo-za-radnike.pdf`). | orchestrator | pregled na papiru | gotovo, tekst odobrio Petar |
+| 6 | Završna provera i PR. | orchestrator | svi testovi, Playwright i CI zeleni | backend 779/779, Playwright 260/260; PR #5 spojen |
+| 7 | Odobrene dopune posle pregleda: C1 (15 pogrešnih PIN-ova ukupno), boja i logo na javnoj strani, otkazano istog dana u pregledu, najmanje 20 min unapred. | backend-dev, frontend-dev | `--filter-class "*WorkerPin*"`, pravi HTTP | gotovo, `2fe61b6` |
+| 8 | Online rezervacija najviše 60 dana unapred. | backend-dev, frontend-dev | `--filter-class "*ReservationHorizon*"`, `playwright test booking`, pravi HTTP | gotovo: dan 60 prolazi, dan 61 dobija 400; stari testovi koji zakazuju 2030. rade sa lažnim satom (odobrio Petar) |
+| 9 | Lista čekanja uklonjena, `/` vodi na prijavu. | frontend-dev | `playwright test session` | gotovo |
 
 Van gate-ova, radi Petar: server, DNS, Resend domen, uptime monitor, provera na tabletu.
 
@@ -631,12 +635,12 @@ Referentni obrazac: booking flow (`web/app/book/[slug]/CategoryStep.tsx:61-63`, 
 
 ### Ostalo
 
-- **S1, urađeno na grani `sprint/A4-prijava`** (A4 Gate 1, 2026-12-23): prethodni token važi još 5 minuta
+- **S1, rešeno u A4 Gate 1, PR #4** (2026-12-23): prethodni token važi još 5 minuta
   i jednom, a tada se gasi tekući, pa sesija ostaje jedna. Odjava radi i sa prethodnim tokenom.
   Hook `PASS` 772/772, Playwright `session` 23/23, pravi HTTP zahtevi 9/9, reviewer `ODOBRENO`.
   ADR-005 je dopunjen (Petar odobrio 2026-12-23). Bez Web Locks
   (samo običan http) dva taba i dalje mogu da se odjave; produkcija je na https.
-- **S1, izgubljen odgovor na refresh** (A2 Gate 1, 2026-12-22): ako server zameni refresh
+- **S1, prvobitni nalaz (rešen, vidi iznad), izgubljen odgovor na refresh** (A2 Gate 1, 2026-12-22): ako server zameni refresh
   token, a odgovor se izgubi zbog prekida mreže, tablet ostaje sa poništenim tokenom i sledeći
   pokušaj ga odjavi (`AuthService.cs:49-52`). Predlog: kratak period u kome važi i prethodni
   token.
@@ -653,18 +657,17 @@ Referentni obrazac: booking flow (`web/app/book/[slug]/CategoryStep.tsx:61-63`, 
   Terminal pokazuje preostalo vreme i dugme „Imam novi PIN“. Hook `PASS` 763/763, Playwright 150/150,
   pravi HTTP zahtevi: 300, 900, 3600, 3600 s. Reviewer: prepoznavanje po tekstu zamenjeno poljem `locked`,
   pa `ODOBRENO`; design-reviewer: tastatura je skakala, pa `ODOBRENO`.
-  **Čeka Petra:** redni broj zaključavanja u istoriji promena menja tačan spisak polja u `SecurityAuditTests`.
+  Redni broj zaključavanja je u istoriji promena od A4 Gate 7.
   Ostaje: između dve ispravne prijave radnika kolega i dalje ima do 4 pokušaja bez zaključavanja.
-- **B3 [važno], pogađanje PIN-a danima** (A2 Gate 11): zaključavanje je uvek 5 minuta. Predlog za A4:
+- **B3, prvobitni nalaz (rešen, vidi iznad), pogađanje PIN-a danima** (A2 Gate 11): zaključavanje je uvek 5 minuta. Predlog za A4:
   5 min, 15 min, 1 h; traži novu kolonu i izmenu ADR-032. Odobreno 2026-12-23.
 - **B6, rešeno u A4 Gate 3** (2026-12-23): uz 6 zahteva na 15 min važi i 20 dnevno po adresi, IPv6 se
   broji po /64. Odbijen zahtev ne troši nijedan limit. Kupac vidi poruku servera i broj telefona perionice.
   Hook `PASS` 779/779, Playwright `booking` 41/41, pravi HTTP: sedmi zahtev u 15 min i 21. u danu dobijaju
-  429. Reviewer i design-reviewer `ODOBRENO`. Najdalji datum rezervacije i dalje čeka Petra.
+  429. Reviewer i design-reviewer `ODOBRENO`. Najdalji datum je 60 dana (A4 Gate 8).
 - **Bezbednosni pregled A4** (2026-12-23): nema curenja između perionica. Otvoreno:
-  - **C1 [važno], čeka Petra (menja ADR-032):** tačan PIN briše brojač grešaka, pa kolega ima oko 120 tihih
-    pokušaja dnevno (oko 31% šanse za 26 radnih dana). Predlog: zbirni brojač koji tačan PIN ne briše;
-    na 15 grešaka zaključava, a gasi ga nov PIN ili 24 h bez greške.
+  - **C1, rešeno u A4 Gate 7** (2026-12-23): zbirni brojač koji tačan PIN ne briše zaključava na 15 grešaka,
+    a gasi ga nov PIN ili 24 h bez greške (dopuna ADR-032).
   - **C2 [važno], pre produkcije:** iza Dockera svi IPv6 posetioci mogu da dele jedan limit. Za pilot ne
     praviti AAAA zapis za `api.` domen. Pre uključivanja IPv6 dodati zbirni limit po /48.
   - **C3 [sitno]:** dnevni limit troše i odbijene rezervacije (400, 409), za sve perionice zajedno.
@@ -672,12 +675,16 @@ Referentni obrazac: booking flow (`web/app/book/[slug]/CategoryStep.tsx:61-63`, 
     nov PIN, a pranje do tada upisuje drugi radnik pod svojim PIN-om.
   - **C5 [sitno], starije:** prva prijava preko Google-a na postojeći nalog kupca treba da obriše staru
     lozinku (`CustomerAuthController.cs:119`), jer registracija ne proverava email.
-- **B6 [važno], zatrpavanje javnim rezervacijama** (A3 Gate 8): jedino ograničenje je 6 zahteva na 15
+- **B6, prvobitni nalaz (rešen, vidi iznad), zatrpavanje javnim rezervacijama** (A3 Gate 8): jedino ograničenje je 6 zahteva na 15
   minuta po IP adresi, bez dnevnog limita i najdaljeg datuma, a kod IPv6 svaka adresa ima svoj limit.
   Predlog za A4: dnevni limit, IPv6 grupisan po /64. Pažnja: kupci na mobilnoj mreži dele istu adresu.
   Najdalji datum online rezervacije (npr. 60 dana) je Petrova odluka.
-- **B4, lista čekanja** (A2 Gate 11): `web/app/api/waitlist/route.ts` email samo ispisuje u log i
-  nigde ga ne čuva. Pre produkcije: čuvati adrese ili ukloniti formu.
+- **B4, rešeno u A4 Gate 9** (2026-12-23): lista čekanja je uklonjena. `app.washbook.tech` vodi na prijavu, a
+  nov sajt na `washbook.tech` (dizajn B2, vidi `docs/ideje.md`) dolazi kad aplikacija proradi na serveru.
+- **Sitno, posle A4 Gate 9:** prijavljen vlasnik ili tablet na adresi `/` i dalje vidi formu za prijavu.
+  Strane za kupce (`login/customer`, `register`, `auth/callback`, `profil`) još vode na `/`.
+- **Sitno:** `infra/README.md` još kaže da backup nije pokriven i pominje Hetzner (Petar nije dozvolio
+  izmenu postojećih `infra/` fajlova).
 - **B5, dan rezervacije se ne proverava u API-ju, rešeno u A3 Gate 3** (A2 Gate 11): direktnim pozivom radnik može da
   otkaže prošlu rezervaciju ili veže današnje pranje za sutrašnju. Predlog za A3.
 - **Za A3, pregled dana:** prikazati sva otkazivanja posle početka termina, sve „Nije došao“ (sa

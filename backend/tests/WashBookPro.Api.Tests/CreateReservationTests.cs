@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,7 +32,8 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
     public async Task Free_slot_returns_201_pending_customer()
     {
         var (tenant, bayA, _, service) = await ArrangeAsync();
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
 
         var response = await PostReservationAsync(client, ReservationBody(tenant.Slug, service.Id, bayA.Id, Nine));
 
@@ -53,7 +55,8 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
     {
         var (tenant, bayA, _, service) = await ArrangeAsync();
         await ExistingNineAsync(tenant, bayA, service);
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
 
         var response = await PostReservationAsync(client, ReservationBody(tenant.Slug, service.Id, bayA.Id, Nine));
 
@@ -65,7 +68,8 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
     {
         var (tenant, bayA, _, service) = await ArrangeAsync();
         await ExistingNineAsync(tenant, bayA, service);
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
 
         var response = await PostReservationAsync(client, ReservationBody(tenant.Slug, service.Id, bayA.Id, NineFifteen));
 
@@ -78,7 +82,8 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
         // Creation intentionally has no buffer: the availability algorithm is the only buffer enforcer.
         var (tenant, bayA, _, service) = await ArrangeAsync();
         await ExistingNineAsync(tenant, bayA, service);
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
 
         var response = await PostReservationAsync(client, ReservationBody(tenant.Slug, service.Id, bayA.Id, Nine30));
 
@@ -90,7 +95,8 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
     {
         var (tenant, bayA, bayB, service) = await ArrangeAsync();
         await ExistingNineAsync(tenant, bayA, service);
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
 
         var response = await PostReservationAsync(client, ReservationBody(tenant.Slug, service.Id, bayB.Id, Nine));
 
@@ -102,7 +108,8 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
     {
         var (tenant, bayA, _, service) = await ArrangeAsync();
         await ExistingNineAsync(tenant, bayA, service, ReservationStatus.Cancelled);
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
 
         var response = await PostReservationAsync(client, ReservationBody(tenant.Slug, service.Id, bayA.Id, Nine));
 
@@ -113,7 +120,8 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
     public async Task Unknown_service_returns_404()
     {
         var (tenant, bayA, _, _) = await ArrangeAsync();
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
 
         var response = await PostReservationAsync(client, ReservationBody(tenant.Slug, Guid.NewGuid(), bayA.Id, Nine));
 
@@ -125,7 +133,8 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
     {
         var (tenant, bayA, _, _) = await ArrangeAsync();
         var inactive = await _data.CreateServiceAsync(tenant.Id, 30, isActive: false);
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
 
         var response = await PostReservationAsync(client, ReservationBody(tenant.Slug, inactive.Id, bayA.Id, Nine));
 
@@ -136,7 +145,8 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
     public async Task Unknown_bay_returns_404()
     {
         var (tenant, _, _, service) = await ArrangeAsync();
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
 
         var response = await PostReservationAsync(client, ReservationBody(tenant.Slug, service.Id, Guid.NewGuid(), Nine));
 
@@ -148,7 +158,8 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
     {
         var (tenant, _, _, service) = await ArrangeAsync();
         var inactive = await _data.CreateBayAsync(tenant.Id, "C", isActive: false);
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
 
         var response = await PostReservationAsync(client, ReservationBody(tenant.Slug, service.Id, inactive.Id, Nine));
 
@@ -172,7 +183,8 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
         var (tenant, bayA, _, _) = await ArrangeAsync();
         var other = await _data.CreateTenantAsync();
         var otherService = await _data.CreateServiceAsync(other.Id, 30);
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
 
         var response = await PostReservationAsync(client, ReservationBody(tenant.Slug, otherService.Id, bayA.Id, Nine));
 
@@ -183,7 +195,8 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
     public async Task StartsAt_without_zone_returns_400()
     {
         var (tenant, bayA, _, service) = await ArrangeAsync();
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
 
         var response = await PostReservationAsync(
             client, ReservationBody(tenant.Slug, service.Id, bayA.Id, "2030-01-15T09:00:00"));
@@ -195,7 +208,8 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
     public async Task StartsAt_with_offset_is_stored_as_utc()
     {
         var (tenant, bayA, _, service) = await ArrangeAsync();
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
 
         var response = await PostReservationAsync(
             client, ReservationBody(tenant.Slug, service.Id, bayA.Id, "2030-01-15T10:00:00+01:00"));
@@ -212,7 +226,8 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
     {
         var (tenant, bayA, _, service) = await ArrangeAsync();
         fixture.Email.NextResult = false;
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
 
         var response = await PostReservationAsync(client, ReservationBody(tenant.Slug, service.Id, bayA.Id, Nine));
 
@@ -226,7 +241,8 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
     {
         var (tenant, bayA, _, service) = await ArrangeAsync();
         fixture.Email.ThrowNext = true;
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
 
         var response = await PostReservationAsync(client, ReservationBody(tenant.Slug, service.Id, bayA.Id, Nine));
 
@@ -244,6 +260,7 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
         var (tenant, bayA, _, service) = await ArrangeAsync();
         using var factory = fixture.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
         {
+            services.AddSingleton<TimeProvider>(MovableClock.BeforeTestBookings());
             services.AddTransient<IEmailService, ResendEmailService>();
             services.AddHttpClient("Resend").ConfigurePrimaryHttpMessageHandler(() => new SilentHandler());
         }));
@@ -273,13 +290,79 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
     public async Task Missing_customer_name_returns_400()
     {
         var (tenant, bayA, _, service) = await ArrangeAsync();
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
         var body = ReservationBody(tenant.Slug, service.Id, bayA.Id, Nine);
         body.Remove("customerName");
 
         var response = await PostReservationAsync(client, body);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    // ---- POST /reservations: a slot about to start ---------------------------------
+
+    // Availability offers slots 30 minutes ahead, and 10 are left for filling in the form.
+    [Theory]
+    [InlineData("2030-01-15T09:00:00Z", "2030-01-15T09:20:00Z", HttpStatusCode.Created)]
+    [InlineData("2030-01-15T09:00:00Z", "2030-01-15T09:19:59Z", HttpStatusCode.Conflict)]
+    [InlineData("2030-01-15T09:00:00Z", "2030-01-15T09:00:00Z", HttpStatusCode.Conflict)]
+    [InlineData("2030-01-15T09:00:00Z", "2030-01-15T08:00:00Z", HttpStatusCode.Conflict)]
+    [InlineData("2030-01-16T09:00:00Z", "2030-01-15T09:00:00Z", HttpStatusCode.Conflict)]
+    public async Task Online_booking_needs_twenty_minutes_of_notice(string now, string startsAt, HttpStatusCode expected)
+    {
+        var (tenant, bayA, _, service) = await ArrangeAsync();
+        var clock = new MovableClock(now);
+        using var factory = clock.Factory(fixture);
+        using var client = factory.CreateClient();
+
+        var response = await PostReservationAsync(client, ReservationBody(tenant.Slug, service.Id, bayA.Id, startsAt));
+
+        Assert.Equal(expected, response.StatusCode);
+        if (expected == HttpStatusCode.Conflict)
+        {
+            Assert.Contains(
+                "The selected time slot is no longer available",
+                await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            Assert.Equal(0, await CountReservationsAsync(tenant));
+        }
+    }
+
+    [Theory]
+    [InlineData(10, HttpStatusCode.Created)]
+    [InlineData(11, HttpStatusCode.Conflict)]
+    public async Task The_first_offered_slot_can_be_booked_ten_minutes_later(int minutes, HttpStatusCode expected)
+    {
+        var (tenant, _, _, service) = await ArrangeAsync();
+        var clock = new MovableClock("2030-01-15T09:00:00Z");
+        using var factory = clock.Factory(fixture);
+        using var client = factory.CreateClient();
+        var slots = await client.GetFromJsonAsync<JsonElement>(
+            $"/availability?tenantSlug={tenant.Slug}&serviceId={service.Id}&date=2030-01-15",
+            TestContext.Current.CancellationToken);
+        var first = slots[0];
+        Assert.Equal("2030-01-15T09:30:00Z", first.GetProperty("startsAt").GetString());
+        clock.Set($"2030-01-15T09:{minutes}:00Z");
+
+        var response = await PostReservationAsync(client, ReservationBody(
+            tenant.Slug, service.Id, first.GetProperty("bayId").GetGuid(), "2030-01-15T09:30:00Z"));
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_phone_booking_may_start_at_once_or_in_the_past()
+    {
+        var (tenant, bayA, bayB, service) = await ArrangeAsync();
+        using var factory = new MovableClock("2030-01-15T09:00:00Z").Factory(fixture);
+        using var client = factory.CreateClient();
+        await AuthenticateAsWorkerAsync(client, tenant);
+
+        var now = await PostWalkInAsync(client, WalkInBody(service.Id, bayA.Id, Nine));
+        var past = await PostWalkInAsync(client, WalkInBody(service.Id, bayB.Id, "2030-01-14T09:00:00Z"));
+
+        Assert.Equal(HttpStatusCode.Created, now.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, past.StatusCode);
     }
 
     // ---- POST /reservations: the name and the plate go into an email ---------------
@@ -317,7 +400,8 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
     public async Task An_ordinary_name_is_accepted(string name)
     {
         var (tenant, bayA, _, service) = await ArrangeAsync();
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
         var body = ReservationBody(tenant.Slug, service.Id, bayA.Id, Nine);
         body["customerName"] = name;
 
@@ -354,7 +438,8 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
     public async Task An_ordinary_plate_is_accepted(string plate)
     {
         var (tenant, bayA, _, service) = await ArrangeAsync();
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
         var body = ReservationBody(tenant.Slug, service.Id, bayA.Id, Nine);
         body["plateNumber"] = plate;
 
@@ -369,7 +454,8 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
     public async Task A_known_phone_number_changes_nothing_about_the_name_check()
     {
         var (tenant, bayA, bayB, service) = await ArrangeAsync();
-        using var client = fixture.Factory.CreateClient();
+        using var factory = MovableClock.BeforeTestBookings().Factory(fixture);
+        using var client = factory.CreateClient();
         using var worker = fixture.Factory.CreateClient();
         await AuthenticateAsWorkerAsync(worker, tenant);
         var phoneBooking = WalkInBody(service.Id, bayA.Id, Nine);

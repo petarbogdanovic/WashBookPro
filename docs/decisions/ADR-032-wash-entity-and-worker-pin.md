@@ -67,6 +67,10 @@ cenu, razlog niže cene, način plaćanja (keš ili kartica) i podatke o stornu
 - Posle 5 pogrešnih pokušaja radnik je zaključan 5 minuta.
   Izmena 2026-12-23: od Sprinta A4 svako sledeće zaključavanje traje duže (5 min, 15 min,
   1 h), a brojač zaključavanja se ne briše istekom vremena. Traži novu kolonu.
+  Dopuna 2026-12-23 (odobrio Petar): radnik se zaključava i posle ukupno 15 pogrešnih
+  pokušaja, iako je između njih bilo ispravnih prijava. Ispravan PIN briše samo niz od 5.
+  Zbirni broj se briše kada vlasnik postavi nov PIN, kada se radnik zaključa, ili uz
+  ispravan PIN ako je od poslednje greške prošlo bar 24 h.
 - Tablet odjavljuje radnika posle 2 minuta mirovanja.
 - Radnike i PIN-ove uređuje samo vlasnik. Prikazuju se svi aktivni radnici, bez
   rasporeda smena.

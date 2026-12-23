@@ -28,6 +28,18 @@ public partial class ReservationsController : ControllerBase
     // candidate slot starts in GetAvailability's loop.
     private const int SlotBufferMinutes = 15;
 
+    // How far ahead a customer books online: GET /availability offers no earlier slot.
+    private static readonly TimeSpan MinimumBookingNotice = TimeSpan.FromMinutes(30);
+
+    // POST /reservations allows this much for the time spent filling in the form.
+    private static readonly TimeSpan BookingFormTolerance = TimeSpan.FromMinutes(10);
+
+    // The last Belgrade calendar date a customer can book online, counted from today.
+    private const int MaximumBookingDaysAhead = 60;
+
+    private static readonly string TooFarAheadError =
+        $"Online rezervacija je moguća najviše {MaximumBookingDaysAhead} dana unapred.";
+
     // The name and the plate of a public booking go into an email sent to an address the
     // visitor typed, so neither may carry a link or an address. See LooksLikeLink.
     private static readonly string[] LinkParts = ["/", ":", "@", "www."];
@@ -102,7 +114,7 @@ public partial class ReservationsController : ControllerBase
         if (await OpenIntervalAsync(tenant, date) is not var (dayStart, dayEnd))
             return Ok(Array.Empty<object>());
 
-        // Customer must book at least 30 minutes ahead. "Today" is a local-calendar
+        // Customer must book at least MinimumBookingNotice ahead. "Today" is a local-calendar
         // question (does the requested date match Belgrade's current date), so
         // todayBelgrade stays in local space. The cutoff instant itself now lives in
         // true UTC — same space as dayStart/slotStart above — so no zone conversion
@@ -110,7 +122,7 @@ public partial class ReservationsController : ControllerBase
         var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
         var nowBelgrade = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, BelgradeTimeZone);
         var todayBelgrade = DateOnly.FromDateTime(nowBelgrade);
-        DateTime? earliestBookable = date == todayBelgrade ? nowUtc.AddMinutes(30) : null;
+        DateTime? earliestBookable = date == todayBelgrade ? nowUtc.Add(MinimumBookingNotice) : null;
 
         // Widened by SlotBufferMinutes on both ends versus the raw [dayStart, dayEnd]
         // overlap: a reservation ending exactly at dayStart still has an inflated end
@@ -266,18 +278,21 @@ public partial class ReservationsController : ControllerBase
             .ToList();
     }
 
-    // Online booking only: the whole service inside the opening hours of its Belgrade
-    // day, and no wash in progress on the bay. No buffer, as for reservations.
+    // Online booking only: not too soon, the whole service inside the opening hours of
+    // its Belgrade day, and no wash in progress on the bay. No buffer, as for reservations.
     private async Task<bool> IsOpenForOnlineBookingAsync(Guid tenantId, Guid bayId, DateTime startsAt, DateTime endsAt)
     {
         var tenant = await _db.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == tenantId);
         if (tenant is null) return false;
 
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        if (startsAt < now + MinimumBookingNotice - BookingFormTolerance) return false;
+
         if (await OpenIntervalAsync(tenant, BelgradeDate(startsAt)) is not var (opens, closes)
             || startsAt < opens || endsAt > closes)
             return false;
 
-        var washes = await RunningWashIntervalsAsync(tenantId, _timeProvider.GetUtcNow().UtcDateTime);
+        var washes = await RunningWashIntervalsAsync(tenantId, now);
         return !washes.Any(w => w.BayId == bayId && w.Start < endsAt && w.End > startsAt);
     }
 
@@ -400,6 +415,11 @@ public partial class ReservationsController : ControllerBase
 
         if (plateNumber is not null && LooksLikeLink(plateNumber))
             return BadRequest(new { error = LinkInPlateError });
+
+        // Only here: staff book a phone customer for any date.
+        var today = BelgradeDate(_timeProvider.GetUtcNow().UtcDateTime);
+        if (BelgradeDate(startsAtUtc) > today.AddDays(MaximumBookingDaysAhead))
+            return BadRequest(new { error = TooFarAheadError });
 
         var result = await CreateReservationCoreAsync(
             tenantId: tenant.Id,

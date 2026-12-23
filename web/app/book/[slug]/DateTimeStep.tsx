@@ -2,7 +2,7 @@
 
 import { DayPicker } from "react-day-picker";
 import { Timeslot } from "@/lib/booking-api";
-import { formatDateSr, formatTimeSr } from "@/lib/date-format";
+import { belgradeDateString, formatDateSr, formatTimeSr, shiftBelgradeDate, toCalendarDate } from "@/lib/date-format";
 import { isoWeekday, type OpeningHoursDay } from "@/lib/opening-hours";
 import { BookingAction, BookingState } from "./bookingReducer";
 
@@ -14,6 +14,9 @@ interface Props {
     error: boolean;
     openingHours?: OpeningHoursDay[];
 }
+
+// The server refuses an online booking further ahead than this.
+const MAX_DAYS_AHEAD = 60;
 
 // Builds a YYYY-MM-DD string from local calendar components — not
 // toISOString(), which is UTC and would roll a late-evening Belgrade date
@@ -46,9 +49,9 @@ const dayPickerClassNames = {
     month: "space-y-3",
     nav: "absolute inset-x-0 top-0 h-9 flex items-center justify-between",
     button_previous:
-        "p-1.5 rounded-lg text-[var(--wb-fg)] hover:bg-[var(--wb-bg)] disabled:opacity-30 disabled:cursor-not-allowed transition-colors",
+        "p-1.5 rounded-lg text-[var(--wb-fg)] hover:bg-[var(--wb-bg)] aria-disabled:opacity-30 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent transition-colors",
     button_next:
-        "p-1.5 rounded-lg text-[var(--wb-fg)] hover:bg-[var(--wb-bg)] disabled:opacity-30 disabled:cursor-not-allowed transition-colors",
+        "p-1.5 rounded-lg text-[var(--wb-fg)] hover:bg-[var(--wb-bg)] aria-disabled:opacity-30 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent transition-colors",
     chevron: "fill-current w-4 h-4",
     month_caption: "h-9 flex items-center justify-center",
     caption_label: "text-sm font-semibold text-[var(--wb-fg)]",
@@ -66,8 +69,10 @@ const dayPickerClassNames = {
 // both the desktop and mobile trees stay mounted at once.
 export function DateTimeStep({ state, dispatch, slots, loading, error, openingHours }: Props) {
     const closed = new Set(openingHours?.filter((d) => !d.opensAt).map((d) => d.day));
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    // Both ends are Belgrade calendar days, whatever zone the browser is in.
+    const now = new Date();
+    const today = toCalendarDate(belgradeDateString(now));
+    const lastDay = toCalendarDate(belgradeDateString(shiftBelgradeDate(now, MAX_DAYS_AHEAD)));
     const selectedDate = state.date ? parseLocalDateString(state.date) : undefined;
 
     return (
@@ -88,7 +93,9 @@ export function DateTimeStep({ state, dispatch, slots, loading, error, openingHo
                     if (!date) return;
                     dispatch({ type: "SELECT_DATE", date: toLocalDateString(date) });
                 }}
-                disabled={[{ before: today }, (date: Date) => closed.has(isoWeekday(date))]}
+                today={today}
+                endMonth={lastDay}
+                disabled={[{ before: today }, { after: lastDay }, (date: Date) => closed.has(isoWeekday(date))]}
                 classNames={dayPickerClassNames}
                 formatters={dayPickerFormatters}
             />

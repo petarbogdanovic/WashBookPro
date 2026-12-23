@@ -24,6 +24,13 @@ Format: datum, ideja u jednoj rečenici, zašto bi bila korisna.
   20–30 iz plana (ADR-029). Odluka se donosi tek kad ih bude 6; do tada važi plan.
 - **2026-12-23, neradni datumi:** vlasnik označi pojedinačan datum (praznik, godišnji) kao zatvoren.
   U A3 postoji samo radno vreme po danima u nedelji, pa se za praznik dan privremeno zatvara.
+- **2026-12-23, redizajn sajta (početna strana):** ceo sajt se radi iznova, za vlasnike perionica.
+  Nije prioritet za pilot, jer kupci dolaze preko QR koda i linka pravo na zakazivanje.
+  Petar je izabrao dizajn „B2 — Jedan dan, življe“
+  (https://claude.ai/code/artifact/34f36a61-3777-4247-951e-ef909bc2f582). Sajt ide na `washbook.tech`,
+  a aplikacija ostaje na `app.washbook.tech`. Odobrene izmene teksta: bez dela o firmama i
+  flotama, bez „Rezerviši pranje“ za vozače, kamera samo kao „uskoro“, cena po lokaciji, telefon i email
+  umesto forme. Još treba: fotografije i dozvola za izmenu u `infra/` za novi domen.
 
 ## Pregledi
 

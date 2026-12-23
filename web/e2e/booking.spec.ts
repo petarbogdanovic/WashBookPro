@@ -146,6 +146,65 @@ test("a closed day is said and cannot be picked", async ({ page }) => {
   await expect(dayCell(page, "2026-12-28")).toBeEnabled();
 });
 
+// 60 days from NOW is 21 February 2027, a Sunday, so the wash is open all week here.
+const everyDay = tenant.openingHours.map((d) => ({ ...d, opensAt: "08:00", closesAt: "18:00" }));
+
+for (const size of SIZES) {
+  test(`online booking ends 60 days ahead: ${size.width}x${size.height}`, async ({ page }) => {
+    await mockApi(page, { openingHours: everyDay });
+    await open(page, size);
+    await page.getByRole("button", { name: /Kombi — obično pranje/ }).click();
+    const next = page.getByRole("button", { name: /next month/i });
+    await next.click();
+    await next.click();
+
+    await expect(page.getByText("februar 2027.").filter({ visible: true })).toBeVisible();
+    await expect(dayCell(page, "2027-02-21")).toBeEnabled();
+    await expect(dayCell(page, "2027-02-22")).toBeDisabled();
+    await expect(next).toBeDisabled();
+
+    // The arrow that leads nowhere looks it, and does not light up under the pointer.
+    await expect(next).toHaveCSS("opacity", "0.3");
+    await expect(page.getByRole("button", { name: /previous month/i })).toHaveCSS("opacity", "1");
+    await next.hover();
+    // Let the color transition end, or the background is still transparent at its start.
+    await next.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    await expect(next).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    if (size === PHONE) {
+      await page.screenshot({ path: `${screens()}/booking-last-month-390x844.png` });
+    }
+
+    // The keyboard does not get past the last day either.
+    await dayCell(page, "2027-02-21").focus();
+    for (const key of ["ArrowRight", "ArrowDown", "PageDown"]) {
+      await page.keyboard.press(key);
+      await expect(dayCell(page, "2027-02-21")).toBeFocused();
+    }
+    await dayCell(page, "2027-02-21").click();
+    await expect(times(page)).toHaveCount(1);
+  });
+}
+
+test.describe("in a browser that is already on the next day", () => {
+  test.use({ timezoneId: "Pacific/Auckland" });
+
+  test("both ends of the calendar are Belgrade days", async ({ page }) => {
+    await mockApi(page, { openingHours: everyDay });
+    await page.clock.setFixedTime("2026-12-23T23:30:00+01:00");
+    await page.setViewportSize(PHONE);
+    await page.goto(PAGE);
+    await page.getByRole("button", { name: /Kombi — obično pranje/ }).click();
+
+    await expect(dayCell(page, "2026-12-23")).toBeEnabled();
+    await expect(dayCell(page, "2026-12-22")).toBeDisabled();
+    const next = page.getByRole("button", { name: /next month/i });
+    await next.click();
+    await next.click();
+    await expect(dayCell(page, "2027-02-21")).toBeEnabled();
+    await expect(dayCell(page, "2027-02-22")).toBeDisabled();
+  });
+});
+
 test("booking works when the wash's header cannot be loaded", async ({ page }) => {
   await mockApi(page, "fail");
   await open(page);
@@ -311,6 +370,26 @@ test("a limited booking at a wash without a phone offers no call", async ({ page
   const alert = page.getByRole("alert").filter({ visible: true }).filter({ hasText: /\S/ });
   await expect(alert).toHaveText(DAILY_LIMIT);
   await expect(alert.getByRole("link")).toHaveCount(0);
+});
+
+test("a time that can no longer be booked sends the customer back to pick another", async ({ page }) => {
+  await mockApi(page);
+  await page.route(`${API}/reservations`, (route) => {
+    if (route.request().method() === "OPTIONS") return route.fallback();
+    return route.fulfill({ status: 409, json: { error: "Termin nije dostupan." }, headers: CORS });
+  });
+  await open(page);
+  await page.getByRole("button", { name: /Kombi — obično pranje/ }).click();
+  await dayCell(page, "2026-12-28").click();
+  await times(page).click();
+  await fillCustomer(page, "Marko Marković", "marko@example.com");
+  await page.getByRole("button", { name: "Dalje" }).click();
+  await page.getByRole("button", { name: "Potvrdi rezervaciju" }).click();
+
+  await expect(
+    page.getByText("Termin koji ste izabrali više nije dostupan. Izaberite drugi termin.").filter({ visible: true }),
+  ).toBeVisible();
+  await expect(times(page)).toHaveCount(1);
 });
 
 test("a name or a plate with a link or an address does not go on", async ({ page }) => {

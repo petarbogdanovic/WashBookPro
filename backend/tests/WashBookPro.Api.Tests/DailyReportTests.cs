@@ -170,7 +170,9 @@ public sealed class DailyReportTests(PostgresFixture fixture)
 
         var items = (await d.ReportAsync(Day)).Items("attention");
 
-        Assert.Equal(["plate_differs", "no_show", "cancelled_after_start"], items.Select(i => i.Text("kind")));
+        Assert.Equal(
+            ["plate_differs", "no_show", "cancelled_after_start", "cancelled_same_day"],
+            items.Select(i => i.Text("kind")));
         var plate = items[0];
         Assert.Equal(wash, plate.GetProperty("washId").GetGuid());
         Assert.Equal(other.Id, plate.GetProperty("reservationId").GetGuid());
@@ -182,6 +184,7 @@ public sealed class DailyReportTests(PostgresFixture fixture)
         {
             (items[1], noShow, "2030-01-15T09:10:00Z", "Termin u 08:00. Usluga: Test service."),
             (items[2], late, "2030-01-15T09:20:00Z", "Termin u 09:00. Usluga: Test service."),
+            (items[3], early, "2030-01-15T09:20:00Z", "Termin u 16:00, otkazano u 10:20. Usluga: Test service."),
         })
         {
             Assert.Equal(reservation.Id, item.GetProperty("reservationId").GetGuid());
@@ -481,6 +484,58 @@ public sealed class DailyReportTests(PostgresFixture fixture)
         Assert.Empty((await a.ReportAsync(Day)).Items("attention"));
         Assert.Equal(
             foreign.Id, Assert.Single(Unresolved(await b.ReportAsync(Day))).GetProperty("reservationId").GetGuid());
+    }
+
+    [Theory]
+    // The first minute of the Belgrade day of the slot, and the last one before it.
+    [InlineData("2030-01-15", "2030-01-14T23:00:00Z", "2030-01-14T22:59:00Z")]
+    [InlineData("2030-03-31", "2030-03-30T23:00:00Z", "2030-03-30T22:59:00Z")]
+    [InlineData("2030-10-27", "2030-10-26T22:00:00Z", "2030-10-26T21:59:00Z")]
+    public async Task A_cancellation_on_the_day_of_the_slot_is_flagged_unless_the_owner_made_it(
+        string date, string sameDay, string dayBefore)
+    {
+        using var d = await OwnerDay.CreateAsync(fixture);
+        var byWorker = await ReserveAsync(d, $"{date}T10:00:00Z");
+        var byOwner = await ReserveAsync(d, $"{date}T11:00:00Z");
+        var early = await ReserveAsync(d, $"{date}T12:00:00Z");
+
+        d.Clock.Set(dayBefore);
+        await CancelAsync(early);
+        d.Clock.Set(sameDay);
+        await CancelAsync(byWorker);
+        d.S.UseStaffToken();
+        await CancelAsync(byOwner);
+
+        var item = Assert.Single((await d.ReportAsync(date)).Items("attention"));
+        Assert.Equal("cancelled_same_day", item.Text("kind"));
+        Assert.Equal(byWorker.Id, item.GetProperty("reservationId").GetGuid());
+        Assert.Equal(sameDay, item.Text("at"));
+        Assert.Equal("Marko", item.GetProperty("worker").Text("name"));
+        Assert.Contains(", otkazano u 00:00. Usluga: Test service.", item.Text("text"));
+
+        async Task CancelAsync(Reservation reservation) => Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await d.S.Client.DeleteAsync($"/reservations/{reservation.Id}", Ct)).StatusCode);
+    }
+
+    // The shared account without a PIN is not the owner.
+    [Fact]
+    public async Task A_cancellation_by_the_terminal_account_is_flagged_without_a_worker()
+    {
+        using var d = await OwnerDay.CreateAsync(fixture);
+        var reservation = await ReserveAsync(d, "2030-01-15T10:00:00Z");
+        var account = await d.S.Data.CreateUserAsync(d.S.Tenant.Id, "Worker");
+        using var clockFactory = d.Clock.Factory(fixture);
+        using var terminal = clockFactory.CreateClient();
+        terminal.DefaultRequestHeaders.Authorization = new("Bearer", await d.S.Data.LoginAsync(terminal, account));
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await terminal.DeleteAsync($"/reservations/{reservation.Id}", Ct)).StatusCode);
+
+        var item = Assert.Single((await d.ReportAsync(Day)).Items("attention"));
+
+        Assert.Equal("cancelled_same_day", item.Text("kind"));
+        Assert.Equal(JsonValueKind.Null, item.GetProperty("worker").ValueKind);
     }
 
     private static List<JsonElement> Unresolved(JsonElement report) =>
