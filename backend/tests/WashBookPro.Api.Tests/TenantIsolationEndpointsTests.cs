@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using WashBookPro.Api.Common.Persistence;
 using WashBookPro.Api.Modules.Reservations.Entities;
+using WashBookPro.Api.Modules.Tenants.Entities;
 using WashBookPro.Api.Tests.Infrastructure;
 using Xunit;
 
@@ -157,6 +158,8 @@ public sealed class TenantIsolationEndpointsTests(PostgresFixture fixture)
             var wash = await s.StartedAsync();
             var extra = await s.Data.CreateServiceAsync(s.Tenant.Id, 15);
             Assert.Equal(HttpStatusCode.OK, (await s.AddExtraAsync(wash, extra.Id)).StatusCode);
+            await s.ExecuteAsync(db => db.TenantOpeningHours.Add(
+                new TenantOpeningHours { Id = Guid.NewGuid(), TenantId = s.Tenant.Id, Day = 1 }));
         }
 
         var connectionString = await a.QueryAsync(db => Task.FromResult(db.Database.GetConnectionString()));
@@ -266,10 +269,12 @@ public sealed class TenantIsolationEndpointsTests(PostgresFixture fixture)
             case Resource.Bay:
                 return s.Bay.Id;
             case Resource.Reservation:
+                // Today and already started: a worker may still cancel it or mark a no-show.
+                var startsAt = await WashScenario.BelgradeTodayUtcAsync(0, 0);
                 var reservation = await s.Data.CreateReservationAsync(
                     s.Tenant.Id, s.Bay.Id, s.Service.Id,
-                    new DateTime(2020, 1, 15, 9, 0, 0, DateTimeKind.Utc),
-                    new DateTime(2020, 1, 15, 9, 30, 0, DateTimeKind.Utc),
+                    startsAt,
+                    startsAt.AddMinutes(30),
                     ReservationStatus.Pending);
                 return reservation.Id;
             default:

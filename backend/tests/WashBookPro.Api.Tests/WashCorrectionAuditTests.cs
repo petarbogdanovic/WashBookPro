@@ -38,7 +38,7 @@ public sealed class WashCorrectionAuditTests(PostgresFixture fixture)
     public async Task Void_keeps_the_wash_and_frees_its_reservation(bool completed)
     {
         using var s = await CreateAsync(fixture, role: "Owner");
-        var reservation = await s.ReserveAsync();
+        var reservation = await s.ReserveTodayAsync();
         var id = await s.StartedAsync(reservation.Id);
         if (completed) await s.CompleteAsync(id, 1, 900, "Popust");
         var before = (await s.AuditAsync()).Count;
@@ -88,7 +88,7 @@ public sealed class WashCorrectionAuditTests(PostgresFixture fixture)
     public async Task A_worker_cannot_void_a_wash(string role, bool completed)
     {
         using var s = await CreateAsync(fixture, role: role);
-        var reservation = await s.ReserveAsync();
+        var reservation = await s.ReserveTodayAsync();
         var id = await s.StartedAsync(reservation.Id);
         if (completed) await s.CompleteAsync(id);
         var audited = (await s.AuditAsync()).Count;
@@ -318,7 +318,7 @@ public sealed class WashCorrectionAuditTests(PostgresFixture fixture)
     {
         using var a = await CreateAsync(fixture, role: role);
         using var b = await CreateAsync(fixture);
-        var reservation = await b.ReserveAsync();
+        var reservation = await b.ReserveTodayAsync();
         var foreign = await b.StartedAsync(reservation.Id);
         await b.CompleteAsync(foreign);
         if (role == "Owner") a.UseStaffToken();
@@ -349,7 +349,7 @@ public sealed class WashCorrectionAuditTests(PostgresFixture fixture)
         using var s = await CreateAsync(fixture, role: "Owner");
         for (var i = 0; i < 5; i++)
         {
-            var reservation = await s.ReserveAsync();
+            var reservation = await s.ReserveTodayAsync();
             var id = await s.StartedAsync(reservation.Id);
 
             var complete = s.CompleteAsync(id);
@@ -376,7 +376,7 @@ public sealed class WashCorrectionAuditTests(PostgresFixture fixture)
     public async Task Parallel_voids_record_one_change(bool sameReason)
     {
         using var s = await CreateAsync(fixture, role: "Owner");
-        var reservation = await s.ReserveAsync();
+        var reservation = await s.ReserveTodayAsync();
         var id = await s.StartedAsync(reservation.Id);
 
         var responses = await Task.WhenAll(

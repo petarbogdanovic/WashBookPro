@@ -76,7 +76,7 @@ public sealed class WashTests(PostgresFixture fixture)
     public async Task Wash_from_a_reservation_moves_it_to_in_progress_and_completed(ReservationStatus initial)
     {
         using var s = await ArrangeAsync();
-        var reservation = await s.ReserveAsync(initial);
+        var reservation = await s.ReserveTodayAsync(initial);
         // The bay may differ from what was booked, the service may not.
         var otherBay = await s.Data.CreateBayAsync(s.Tenant.Id, "Boks 2");
         var body = s.StartBody(reservationId: reservation.Id);
@@ -412,7 +412,7 @@ public sealed class WashTests(PostgresFixture fixture)
     public async Task Repeated_start_returns_the_same_wash_and_writes_nothing(bool fromReservation)
     {
         using var s = await ArrangeAsync();
-        var reservation = fromReservation ? await s.ReserveAsync() : null;
+        var reservation = fromReservation ? await s.ReserveTodayAsync() : null;
         var body = s.StartBody(reservationId: reservation?.Id);
         var first = await s.StartAsync(body);
         var audited = (await s.AuditAsync()).Count;
@@ -434,7 +434,7 @@ public sealed class WashTests(PostgresFixture fixture)
     public async Task Parallel_identical_starts_make_one_wash(bool fromReservation)
     {
         using var s = await ArrangeAsync();
-        var reservation = fromReservation ? await s.ReserveAsync() : null;
+        var reservation = fromReservation ? await s.ReserveTodayAsync() : null;
         var body = s.StartBody(reservationId: reservation?.Id);
 
         var responses = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => s.StartAsync(body)));
@@ -481,7 +481,7 @@ public sealed class WashTests(PostgresFixture fixture)
     public async Task One_reservation_gets_one_wash(bool parallel)
     {
         using var s = await ArrangeAsync();
-        var reservation = await s.ReserveAsync();
+        var reservation = await s.ReserveTodayAsync();
 
         Task<HttpResponseMessage> Start() => s.StartAsync(s.StartBody(reservationId: reservation.Id));
         var responses = parallel
@@ -501,7 +501,7 @@ public sealed class WashTests(PostgresFixture fixture)
     public async Task Reservation_reset_to_confirmed_still_cannot_get_a_second_wash()
     {
         using var s = await ArrangeAsync();
-        var reservation = await s.ReserveAsync();
+        var reservation = await s.ReserveTodayAsync();
         await s.StartedAsync(reservation.Id);
         await s.ExecuteAsync(db => db.Reservations.IgnoreQueryFilters()
             .Single(r => r.Id == reservation.Id).Status = ReservationStatus.Confirmed);
@@ -541,7 +541,7 @@ public sealed class WashTests(PostgresFixture fixture)
     public async Task Parallel_completions_record_one_change()
     {
         using var s = await ArrangeAsync();
-        var reservation = await s.ReserveAsync();
+        var reservation = await s.ReserveTodayAsync();
         var id = await s.StartedAsync(reservation.Id);
 
         var responses = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => s.CompleteAsync(id)));

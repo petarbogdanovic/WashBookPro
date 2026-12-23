@@ -297,6 +297,32 @@ namespace WashBookPro.Api.Common.Persistence.Migrations
                     b.ToTable("Tenants");
                 });
 
+            modelBuilder.Entity("WashBookPro.Api.Modules.Tenants.Entities.TenantOpeningHours", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<TimeOnly?>("ClosesAt")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<int>("Day")
+                        .HasColumnType("integer");
+
+                    b.Property<TimeOnly?>("OpensAt")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Day")
+                        .IsUnique();
+
+                    b.ToTable("TenantOpeningHours");
+                });
+
             modelBuilder.Entity("WashBookPro.Api.Modules.Washes.Entities.AuditLog", b =>
                 {
                     b.Property<Guid>("Id")
@@ -532,6 +558,15 @@ namespace WashBookPro.Api.Common.Persistence.Migrations
                     b.Navigation("Customer");
 
                     b.Navigation("Service");
+                });
+
+            modelBuilder.Entity("WashBookPro.Api.Modules.Tenants.Entities.TenantOpeningHours", b =>
+                {
+                    b.HasOne("WashBookPro.Api.Modules.Tenants.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("WashBookPro.Api.Modules.Washes.Entities.AuditLog", b =>

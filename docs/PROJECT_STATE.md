@@ -460,7 +460,7 @@ prvobitnog plana, na Petrov zahtev).
 |---|---|---|---|---|
 | 1 | Usluga iz rezervacije se ne menja; dodavanje usluga na pranje, API. | backend-dev | `dotnet test --filter "FullyQualifiedName~WashExtra"` i pravi HTTP zahtevi | ✅ |
 | 2 | Isto na terminalu: usluga samo za čitanje, „+ Dodaj uslugu“, upozorenje na sledeću rezervaciju. | frontend-dev | `playwright test wash-extra wash-start wash-finish` | ✅ |
-| 3 | Radno vreme po danima i neradni dan; pranje u toku zauzima boks za online termine; B5, S4. | backend-dev | `dotnet test --filter "FullyQualifiedName~Availability\|FullyQualifiedName~OpeningHours"` | |
+| 3 | Radno vreme po danima i neradni dan; pranje u toku zauzima boks za online termine; B5, S4. | backend-dev | `dotnet test --filter "FullyQualifiedName~Availability\|FullyQualifiedName~OpeningHours"` | ✅ |
 | 4 | Dnevni presek iz `Wash`, stanje kase i POS zbir, pregled audit loga, API. | backend-dev | `dotnet test --filter "FullyQualifiedName~DailyReport\|FullyQualifiedName~CashCount"` | |
 | 5 | Dashboard: pregled dana, kasa i razlike, audit log, storno (vlasnik), nalaz B. | frontend-dev | `playwright test owner-day` | ✅, sa pravim API-jem proveriti u Gate 4 |
 | 5a | Zakazivanje na terminalu nudi samo slobodne termine (Petar, 2026-12-23: nudilo je i zauzete); dugme „Zakaži termin“; poruke na srpskom. | frontend-dev | `playwright test phone-booking terminal-day` | |
@@ -487,6 +487,16 @@ prvobitnog plana, na Petrov zahtev).
   - Reviewer: dva važna nalaza (iznos sačuvane naplate se menjao sam) i pet sitnih, ispravljeno u tri
     kruga, zatim `ODOBRENO`. `design-reviewer`: jedna sitna primedba, ispravljena.
   - Napomena: polje za razlog se otvara na tačan tekst „Unesite razlog niže cene.“ iz API-ja.
+- **Gate 3 ✅ (2026-12-23):** radno vreme po danima (`GET/PUT /tenant/opening-hours`, samo vlasnik); bez
+  unetog važi staro radno vreme. Neradan dan nema termina, a pranje u toku zauzima boks. Online
+  rezervacija van radnog vremena ili preko pranja u toku dobija 409; zakazivanje telefonom nema ta
+  ograničenja. Rešeni B5 (radnik ne menja rezervacije iz prošlih dana, pranje kreće samo iz
+  današnje) i S4 (cena 0 do 1.000.000, trajanje 5 do 720 minuta).
+  - Hook: `PASS`, 592/592 (512 + 80). Pravi HTTP zahtevi: 12/12. Migracija samo dodaje tabelu.
+  - Izmenjena je samo priprema postojećih testova (rezervacija za danas), nijedna provera.
+  - Reviewer: jedan sitan nalaz (testovi oko ponoći), ispravljen, zatim `ODOBRENO`.
+  - Ograničenja: kraj radnog vremena najkasnije 23:55. Početak pranja koji čeka slanje preko ponoći
+    dobija 409, pa se unosi kao pranje bez rezervacije.
 - **Gate 5 ✅ (2026-12-23):** „Pregled dana“ je početna strana vlasnika: zbir, ishod kase i kartica, unos
   kase, „Obratite pažnju“, po radnicima i uslugama, pranja sa ispravkom i stornom. „Istorija promena“
   prikazuje audit log rečenicama. Rešeni nalazi B i C, status „Nije došao“ ima naziv i boju.
@@ -562,14 +572,14 @@ Referentni obrazac: booking flow (`web/app/book/[slug]/CategoryStep.tsx:61-63`, 
   5 min, 15 min, 1 h; traži novu kolonu i izmenu ADR-032. Odobreno 2026-12-23.
 - **B4, lista čekanja** (A2 Gate 11): `web/app/api/waitlist/route.ts` email samo ispisuje u log i
   nigde ga ne čuva. Pre produkcije: čuvati adrese ili ukloniti formu.
-- **B5, dan rezervacije se ne proverava u API-ju** (A2 Gate 11): direktnim pozivom radnik može da
+- **B5, dan rezervacije se ne proverava u API-ju, rešeno u A3 Gate 3** (A2 Gate 11): direktnim pozivom radnik može da
   otkaže prošlu rezervaciju ili veže današnje pranje za sutrašnju. Predlog za A3.
 - **Za A3, pregled dana:** prikazati sva otkazivanja posle početka termina, sve „Nije došao“ (sa
   telefonom), nezavršena pranja i sve ispravke, jer kartica prikazuje samo poslednju.
 - **Za uputstvo:** vlasnik se ne prijavljuje na zajedničkom tabletu.
 - **S3, dupli kupac** (A2 Gate 2): dve istovremene prve rezervacije sa istim telefonom na
   različitim boksovima mogu da naprave dva kupca. Posle pilota.
-- **S4, cena usluge bez provere** (A2 Gate 4, 2026-12-22): `ServicesController` prima bilo koju
+- **S4, cena usluge bez provere, rešeno u A3 Gate 3** (A2 Gate 4, 2026-12-22): `ServicesController` prima bilo koju
   cenu. Usluga skuplja od 1.000.000 RSD ne može da se naplati, a od 100.000.000 početak pranja
   vraća 500. Predlog: rešiti u A3, uz podešavanja perionice.
 - **S5, tablica iz online rezervacije se ne proverava** (A2 Gate 4): može da bude ćirilična, a

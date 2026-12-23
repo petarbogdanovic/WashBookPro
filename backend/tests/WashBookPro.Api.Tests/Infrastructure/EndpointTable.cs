@@ -103,6 +103,12 @@ public static class EndpointTable
         new("PATCH", "/services/{id}", OwnerOnly, Resource.Service, Body: _ => new { name = "Taken", priceRsd = 1 }),
         new("DELETE", "/services/{id}", OwnerOnly, Resource.Service),
 
+        // ---- opening hours ----------------------------------------------------------
+        new("GET", "/tenant/opening-hours", OwnerOnly),
+        new("PUT", "/tenant/opening-hours", OwnerOnly, Body: _ => Enumerable.Range(1, 7)
+            .Select(day => new { day, opensAt = "09:00", closesAt = "17:00" })
+            .ToArray()),
+
         // ---- workers and the terminal -----------------------------------------------
         new("GET", "/workers", OwnerOnly),
         new("POST", "/workers", OwnerOnly, Body: _ => new { name = "Intruder", pin = "1234" }),

@@ -83,7 +83,7 @@ public sealed class WashAuditTests(PostgresFixture fixture)
     public async Task Reservation_changes_are_audited_with_old_and_new_status()
     {
         using var s = await WashScenario.CreateAsync(fixture, role: "Owner");
-        var reservation = await s.ReserveAsync();
+        var reservation = await s.ReserveTodayAsync();
 
         var id = await s.StartedAsync(reservation.Id);
         await s.CompleteAsync(id);
@@ -137,7 +137,7 @@ public sealed class WashAuditTests(PostgresFixture fixture)
     public async Task Audit_rows_hold_no_customer_data()
     {
         using var s = await WashScenario.CreateAsync(fixture);
-        var reservation = await s.ReserveAsync();
+        var reservation = await s.ReserveTodayAsync();
         await s.ExecuteAsync(db =>
         {
             var customer = db.Customers.IgnoreQueryFilters().Single(c => c.Id == reservation.CustomerId);

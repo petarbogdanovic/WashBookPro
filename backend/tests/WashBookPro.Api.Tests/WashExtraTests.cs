@@ -51,7 +51,7 @@ public sealed class WashExtraTests(PostgresFixture fixture)
     public async Task A_reserved_service_deactivated_later_can_still_be_started_at_the_current_price()
     {
         using var s = await ArrangeAsync();
-        var reservation = await s.ReserveAsync();
+        var reservation = await s.ReserveTodayAsync();
         await SetServiceAsync(s, s.Service.Id, price: 1200, isActive: false);
 
         var walkIn = await s.StartAsync(s.StartBody());
@@ -354,7 +354,7 @@ public sealed class WashExtraTests(PostgresFixture fixture)
         var wax = await ServiceAsync(s, 500);
         var polish = await ServiceAsync(s, 500);
         var other = await ServiceAsync(s, 500);
-        var reservation = await s.ReserveAsync();
+        var reservation = await s.ReserveTodayAsync();
         var id = await s.StartedAsync(reservation.Id);
         var (a, b) = (Extra(Guid.NewGuid(), wax), Extra(Guid.NewGuid(), polish));
 

@@ -19,6 +19,7 @@ public class AppDbContext : DbContext
     }
 
     public DbSet<Tenant> Tenants => Set<Tenant>();
+    public DbSet<TenantOpeningHours> TenantOpeningHours => Set<TenantOpeningHours>();
     public DbSet<User> Users => Set<User>();
     public DbSet<CustomerAccount> CustomerAccounts => Set<CustomerAccount>();
     public DbSet<Bay> Bays => Set<Bay>();
@@ -57,6 +58,13 @@ public class AppDbContext : DbContext
             // Reservation.PlateNumber: the owner enters it once and sees a typo
             // themselves; a regex would reject more valid entries than it'd catch.
             b.Property(t => t.Phone).HasMaxLength(32);
+        });
+
+        modelBuilder.Entity<TenantOpeningHours>(b =>
+        {
+            b.HasKey(h => h.Id);
+            b.HasIndex(h => new { h.TenantId, h.Day }).IsUnique();
+            b.HasOne<Tenant>().WithMany().HasForeignKey(h => h.TenantId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<User>(b =>

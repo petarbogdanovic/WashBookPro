@@ -43,6 +43,7 @@ public class WashesController(
     private const string ReservationNotFoundError = "Rezervacija nije pronađena.";
     private const string ReservationStateError = "Iz ove rezervacije pranje ne može da se započne.";
     private const string ReservationTakenError = "Za ovu rezervaciju već postoji pranje.";
+    private const string ReservationNotTodayError = "Pranje može da se započne samo iz rezervacije za današnji dan.";
     private const string IdTakenError = "Pranje sa ovim ID-jem već postoji.";
     private const string WashNotFoundError = "Pranje nije pronađeno.";
     private const string VoidedError = "Pranje je stornirano.";
@@ -150,6 +151,10 @@ public class WashesController(
         if (reservation is not null
             && reservation.Status is not (ReservationStatus.Pending or ReservationStatus.Confirmed))
             return Conflict(new { error = ReservationStateError });
+
+        // Only today's reservations, by the Belgrade calendar, whoever starts.
+        if (reservation is not null && BelgradeDate(reservation.StartsAt) != BelgradeToday())
+            return Conflict(new { error = ReservationNotTodayError });
 
         // No availability check: a wash is a fact, the schedule is a plan (ADR-032).
         var wash = new Wash
@@ -582,8 +587,10 @@ public class WashesController(
     private bool IsFromPastDay(Wash wash) =>
         wash.CompletedAt is { } completedAt && completedAt < ToUtcDayStart(BelgradeToday());
 
-    private DateOnly BelgradeToday() =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(UtcNow(), BelgradeTimeZone));
+    private DateOnly BelgradeToday() => BelgradeDate(UtcNow());
+
+    private static DateOnly BelgradeDate(DateTime utc) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, BelgradeTimeZone));
 
     private static bool IsValidPrice(decimal price) =>
         price >= 0 && price <= MaxPriceRsd && decimal.Round(price, 2) == price;

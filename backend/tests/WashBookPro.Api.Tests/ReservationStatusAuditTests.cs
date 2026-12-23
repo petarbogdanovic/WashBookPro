@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using WashBookPro.Api.Modules.Reservations.Entities;
 using WashBookPro.Api.Modules.Washes.Entities;
 using WashBookPro.Api.Tests.Infrastructure;
@@ -24,6 +26,18 @@ public sealed class ReservationStatusAuditTests(PostgresFixture fixture)
 
     private static readonly DateTime PastStart = new(2020, 1, 15, 9, 0, 0, DateTimeKind.Utc);
 
+    // The server's clock on the day of PastStart, three hours later: a worker may change
+    // only today's reservations, and only online bookings inside opening hours succeed.
+    private sealed class SameDayClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(PastStart.AddHours(3));
+    }
+
+    private Task<WashScenario> CreateOnThatDayAsync() => CreateAsync(
+        fixture,
+        fixture.Factory.WithWebHostBuilder(b =>
+            b.ConfigureTestServices(x => x.AddSingleton<TimeProvider>(new SameDayClock()))));
+
     [Theory]
     [InlineData(NoShow, ReservationStatus.Pending, ReservationStatus.NoShow)]
     [InlineData(NoShow, ReservationStatus.Confirmed, ReservationStatus.NoShow)]
@@ -35,7 +49,7 @@ public sealed class ReservationStatusAuditTests(PostgresFixture fixture)
     public async Task A_change_writes_one_row_and_a_repeat_none(
         string action, ReservationStatus from, ReservationStatus to)
     {
-        using var s = await CreateAsync(fixture);
+        using var s = await CreateOnThatDayAsync();
         var reservation = await PastAsync(s, from);
 
         var first = await ActAsync(s, action, reservation.Id);
@@ -149,7 +163,7 @@ public sealed class ReservationStatusAuditTests(PostgresFixture fixture)
     [InlineData(NoShow)]
     public async Task A_cancelled_or_no_show_slot_can_be_booked_again(string action)
     {
-        using var s = await CreateAsync(fixture);
+        using var s = await CreateOnThatDayAsync();
         var reservation = await PastAsync(s);
         var booking = Booking(s, PastStart, email: "kupac@tests.local");
         booking["tenantSlug"] = s.Tenant.Slug;
@@ -167,7 +181,7 @@ public sealed class ReservationStatusAuditTests(PostgresFixture fixture)
     [InlineData(NoShow)]
     public async Task Parallel_status_change_and_wash_start_end_in_one_state(string action)
     {
-        using var s = await CreateAsync(fixture);
+        using var s = await CreateOnThatDayAsync();
         for (var i = 0; i < 8; i++)
         {
             var reservation = await PastAsync(s);
