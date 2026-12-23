@@ -3,6 +3,7 @@ using WashBookPro.Api.Common.Persistence;
 using WashBookPro.Api.Modules.Auth;
 using WashBookPro.Api.Modules.Auth.Entities;
 using WashBookPro.Api.Modules.Tenants.Entities;
+using WashBookPro.Api.Modules.Workers.Entities;
 
 public static class DevDataSeed
 {
@@ -16,6 +17,30 @@ public static class DevDataSeed
         await SeedWorkerAsync(db, tenantId);
         await SeedBayAsync(db, tenantId);
         await SeedTenantContactFieldsAsync(db, tenantId);
+        await SeedPinWorkerAsync(db, tenantId, Guid.Parse("c0000000-0000-4000-8000-000000000001"), "Marko", "1111");
+        await SeedPinWorkerAsync(db, tenantId, Guid.Parse("c0000000-0000-4000-8000-000000000002"), "Jovana", "2222");
+    }
+
+    // People who pick their circle on the shared tablet (ADR-032), not User accounts.
+    private static async Task SeedPinWorkerAsync(AppDbContext db, Guid tenantId, Guid id, string name, string pin)
+    {
+        var exists = await db.Workers
+            .IgnoreQueryFilters()
+            .AnyAsync(w => w.Id == id);
+
+        if (exists) return;
+
+        db.Workers.Add(new Worker
+        {
+            Id = id,
+            TenantId = tenantId,
+            Name = name,
+            PinHash = BCrypt.Net.BCrypt.HashPassword(pin),
+            IsActive = true,
+            CreatedAt = DateTimeOffset.UtcNow,
+        });
+
+        await db.SaveChangesAsync();
     }
 
     private static async Task SeedTenantAsync(AppDbContext db, Guid tenantId)

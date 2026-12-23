@@ -2,25 +2,49 @@ using WashBookPro.Api.Common.Email;
 
 namespace WashBookPro.Api.Tests.Infrastructure;
 
+// A singleton that concurrent requests call in parallel, so all state is guarded
+// by one lock.
 public sealed class FakeEmailService : IEmailService
 {
-    public bool NextResult { get; set; } = true;
-    public bool ThrowNext { get; set; }
-    public List<BookingConfirmationEmail> Sent { get; } = [];
+    private readonly Lock _gate = new();
+    private readonly List<BookingConfirmationEmail> _sent = [];
+    private bool _nextResult = true;
+    private bool _throwNext;
+
+    public bool NextResult
+    {
+        get { lock (_gate) return _nextResult; }
+        set { lock (_gate) _nextResult = value; }
+    }
+
+    public bool ThrowNext
+    {
+        get { lock (_gate) return _throwNext; }
+        set { lock (_gate) _throwNext = value; }
+    }
+
+    // A snapshot: safe to enumerate while requests are still sending.
+    public IReadOnlyList<BookingConfirmationEmail> Sent
+    {
+        get { lock (_gate) return _sent.ToArray(); }
+    }
 
     public Task<bool> SendBookingConfirmationAsync(
         BookingConfirmationEmail email,
         CancellationToken cancellationToken = default)
     {
-        if (ThrowNext)
+        lock (_gate)
         {
-            ThrowNext = false;
-            throw new InvalidOperationException("fake email failure");
-        }
+            if (_throwNext)
+            {
+                _throwNext = false;
+                throw new InvalidOperationException("fake email failure");
+            }
 
-        Sent.Add(email);
-        var result = NextResult;
-        NextResult = true;
-        return Task.FromResult(result);
+            _sent.Add(email);
+            var result = _nextResult;
+            _nextResult = true;
+            return Task.FromResult(result);
+        }
     }
 }

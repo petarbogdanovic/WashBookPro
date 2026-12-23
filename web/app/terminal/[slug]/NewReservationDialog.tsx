@@ -6,6 +6,8 @@ import { belgradeDateString, belgradeTimeString, belgradeWallTimeToUtcIso } from
 
 interface Props {
   slug: string;
+  // The day being viewed, preselected in the form.
+  date: string;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -21,7 +23,7 @@ function generateTimeSlots(): string[] {
 
 const TIME_SLOTS = generateTimeSlots();
 
-export default function WalkInDialog({ slug, onClose, onSuccess }: Props) {
+export default function NewReservationDialog({ slug, date, onClose, onSuccess }: Props) {
   const [bays, setBays] = useState<BayOption[]>([]);
   const [services, setServices] = useState<ServiceOption[]>([]);
   const [loading, setLoading] = useState(false);
@@ -39,7 +41,7 @@ export default function WalkInDialog({ slug, onClose, onSuccess }: Props) {
     customerEmail: "",
     serviceId: "",
     bayId: "",
-    date: belgradeDate,
+    date,
     time: initialTime,
     notes: "",
   });
@@ -64,7 +66,7 @@ export default function WalkInDialog({ slug, onClose, onSuccess }: Props) {
   }
 
   async function handleSubmit() {
-    if (!form.customerName || !form.customerPhone || !form.customerEmail || !form.serviceId || !form.bayId) {
+    if (!form.customerName || !form.customerPhone || !form.serviceId || !form.bayId) {
       setError("Sva obavezna polja moraju biti popunjena.");
       return;
     }
@@ -76,7 +78,7 @@ export default function WalkInDialog({ slug, onClose, onSuccess }: Props) {
       await createWalkIn({
         customerName: form.customerName,
         customerPhone: form.customerPhone,
-        customerEmail: form.customerEmail,
+        customerEmail: form.customerEmail || undefined,
         serviceId: form.serviceId,
         bayId: form.bayId,
         startsAt: belgradeWallTimeToUtcIso(form.date, form.time),
@@ -91,34 +93,28 @@ export default function WalkInDialog({ slug, onClose, onSuccess }: Props) {
   }
 
   return (
-    <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
-      <div className="bg-gray-900 border border-gray-700 rounded-2xl w-full max-w-lg">
+    <div className="fixed inset-0 bg-[var(--wb-overlay)] z-50 flex items-center justify-center p-4">
+      <div className="flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col rounded-2xl border border-[var(--wb-border)] bg-[var(--wb-surface)] text-[var(--wb-fg)]">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-800">
-          <h2 className="text-xl font-bold">Walk-in rezervacija</h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-white text-2xl leading-none">×</button>
+        <div className="flex shrink-0 items-center justify-between px-6 py-4 border-b border-[var(--wb-border)]">
+          <h2 className="text-xl font-bold">Nova rezervacija</h2>
+          <button onClick={onClose} aria-label="Zatvori" className="size-14 text-3xl leading-none text-[var(--wb-muted)]">×</button>
         </div>
 
         {/* Body */}
-        <div className="px-6 py-5 space-y-4">
-          {error && (
-            <div className="bg-red-900/50 border border-red-700 text-red-300 rounded-xl px-4 py-3 text-sm">
-              {error}
-            </div>
-          )}
-
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 space-y-4">
           <Field label="Ime i prezime *">
-            <input name="customerName" value={form.customerName} onChange={handleChange}
+            <input name="customerName" maxLength={201} value={form.customerName} onChange={handleChange}
               className="input-field" placeholder="Marko Marković" />
           </Field>
 
           <Field label="Telefon *">
-            <input name="customerPhone" value={form.customerPhone} onChange={handleChange}
+            <input name="customerPhone" maxLength={50} value={form.customerPhone} onChange={handleChange}
               className="input-field" placeholder="+381601234567" />
           </Field>
 
-          <Field label="Email *">
-            <input name="customerEmail" type="email" value={form.customerEmail} onChange={handleChange}
+          <Field label="Email">
+            <input name="customerEmail" maxLength={256} type="email" value={form.customerEmail} onChange={handleChange}
               className="input-field" placeholder="marko@email.com" />
           </Field>
 
@@ -161,18 +157,28 @@ export default function WalkInDialog({ slug, onClose, onSuccess }: Props) {
           </Field>
 
           <Field label="Napomena">
-            <textarea name="notes" value={form.notes} onChange={handleChange}
+            <textarea name="notes" maxLength={500} value={form.notes} onChange={handleChange}
               className="input-field resize-none" rows={2} placeholder="Opciono..." />
           </Field>
         </div>
 
+        {/* Outside the scrolling body: seen next to the button that caused it. */}
+        {error && (
+          <div
+            role="alert"
+            className="mx-6 mt-3 shrink-0 rounded-xl border-2 border-[var(--wb-danger)] px-4 py-3 text-base text-[var(--wb-danger)]"
+          >
+            {error}
+          </div>
+        )}
+
         {/* Footer */}
-        <div className="flex gap-3 px-6 py-4 border-t border-gray-800">
-          <button onClick={onClose} className="flex-1 bg-gray-800 hover:bg-gray-700 text-gray-300 font-semibold py-3 rounded-xl transition-colors">
+        <div className="flex shrink-0 gap-3 px-6 py-4 border-t border-[var(--wb-border)]">
+          <button onClick={onClose} className="min-h-14 flex-1 rounded-xl border border-[var(--wb-border-strong)] py-3 text-base font-semibold text-[var(--wb-fg)]">
             Otkaži
           </button>
           <button onClick={handleSubmit} disabled={loading}
-            className="flex-1 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-semibold py-3 rounded-xl transition-colors">
+            className="min-h-14 flex-1 rounded-xl bg-[var(--wb-accent)] py-3 text-base font-semibold text-[var(--wb-on-accent)] disabled:opacity-50">
             {loading ? "Kreiranje..." : "Kreiraj rezervaciju"}
           </button>
         </div>
@@ -184,7 +190,7 @@ export default function WalkInDialog({ slug, onClose, onSuccess }: Props) {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <label className="block text-sm font-medium text-gray-400 mb-1.5">{label}</label>
+      <label className="block text-base font-medium text-[var(--wb-muted)] mb-1.5">{label}</label>
       {children}
     </div>
   );

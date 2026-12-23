@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.AspNetCore.Mvc;
 using WashBookPro.Api.Common.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -7,6 +8,7 @@ using WashBookPro.Api.Common.Extensions;
 using WashBookPro.Api.Modules.Tenants.Entities;
 using WashBookPro.Api.Common.Email;
 using WashBookPro.Api.Modules.Reservations.Entities;
+using WashBookPro.Api.Modules.Washes;
 
 namespace WashBookPro.Api.Modules.Reservations;
 
@@ -24,13 +26,28 @@ public partial class ReservationsController : ControllerBase
     // candidate slot starts in GetAvailability's loop.
     private const int SlotBufferMinutes = 15;
 
+    // Far above any valid booking body.
+    private const int BookingBodyLimit = 16 * 1024;
+
+    private const string NotFoundError = "Rezervacija nije pronađena.";
+    private const string InProgressError = "Pranje je već u toku.";
+    private const string CompletedError = "Rezervacija je već završena.";
+    private const string CancelledError = "Rezervacija je otkazana.";
+    private const string NoShowError = "Rezervacija je označena kao „nije došao“.";
+    private const string NotStartedError = "Termin još nije počeo.";
+    private const string UnsupportedStatusError = "Ovaj status ne može da se postavi.";
+
     private readonly AppDbContext _db;
     private readonly ITenantContext _tenantContext;
     private readonly IEmailService _emailService;
     private readonly ILogger<ReservationsController> _logger;
+    private readonly IAuditWriter _audit;
+    private readonly TimeProvider _timeProvider;
 
-    public ReservationsController(AppDbContext db, ITenantContext tenantContext, IEmailService emailService, ILogger<ReservationsController> logger)
+    public ReservationsController(AppDbContext db, ITenantContext tenantContext, IEmailService emailService, ILogger<ReservationsController> logger, IAuditWriter audit, TimeProvider timeProvider)
     {
+        _audit = audit;
+        _timeProvider = timeProvider;
         _db = db;
         _tenantContext = tenantContext;
         _emailService = emailService;
@@ -100,7 +117,8 @@ public partial class ReservationsController : ControllerBase
             .Where(r => r.TenantId == tenant.Id &&
                         r.StartsAt < dayEnd.AddMinutes(SlotBufferMinutes) &&
                         r.EndsAt > dayStart.AddMinutes(-SlotBufferMinutes) &&
-                        r.Status != ReservationStatus.Cancelled)
+                        r.Status != ReservationStatus.Cancelled &&
+                        r.Status != ReservationStatus.NoShow)
             .ToListAsync();
 
         // Per-bay free windows, not one global 08:00-anchored grid: each bay's
@@ -284,6 +302,7 @@ public partial class ReservationsController : ControllerBase
     [HttpPost]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitingExtensions.PublicReservationsPolicy)]
+    [RequestSizeLimit(BookingBodyLimit)]
     public async Task<IActionResult> Create([FromBody] CreateReservationRequest request)
     {
         var tenant = await ResolveTenantAsync(request.TenantSlug);
@@ -307,7 +326,7 @@ public partial class ReservationsController : ControllerBase
             customerPhone: request.CustomerPhone,
             customerEmail: request.CustomerEmail,
             notes: request.Notes,
-            status: ReservationStatus.Pending,
+            status: ReservationStatus.Confirmed,
             createdBy: ReservationCreatedBy.Customer);
 
         return ToCreateReservationResponse(result);
@@ -316,6 +335,7 @@ public partial class ReservationsController : ControllerBase
     // POST /reservations/walk-in — authorized, worker/owner terminal
     [HttpPost("walk-in")]
     [Authorize(Roles = "Worker,Owner")]
+    [RequestSizeLimit(BookingBodyLimit)]
     public async Task<IActionResult> CreateWalkIn([FromBody] WalkInRequest request)
     {
         var tenantId = _tenantContext.TenantId;
@@ -366,7 +386,7 @@ public partial class ReservationsController : ControllerBase
         string? plateNumber,
         string customerName,
         string customerPhone,
-        string customerEmail,
+        string? customerEmail,
         string? notes,
         ReservationStatus status,
         ReservationCreatedBy createdBy)
@@ -376,10 +396,23 @@ public partial class ReservationsController : ControllerBase
             .FirstOrDefaultAsync(s => s.Id == serviceId && s.TenantId == tenantId && s.IsActive);
         if (service == null) return new CreateReservationResult(CreateReservationOutcome.ServiceNotFound);
 
-        var bay = await _db.Bays
+        // Disposing without Commit (every early return below) rolls back and
+        // releases the bay lock. Read Committed is enough: each statement gets a
+        // fresh snapshot, so the overlap check, run after the lock is granted, sees
+        // whatever the previous lock holder committed. The app has no retrying
+        // execution strategy, so a manual transaction is allowed.
+        await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+
+        // FOR UPDATE on the bay row serializes creation per bay: without it two
+        // requests can both pass the overlap check before either has inserted.
+        // Not composed with LINQ, so EF sends the statement exactly as written.
+        var lockedBays = await _db.Bays
+            .FromSqlInterpolated(
+                $"""SELECT * FROM "Bays" WHERE "Id" = {bayId} AND "TenantId" = {tenantId} FOR UPDATE""")
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(b => b.Id == bayId && b.TenantId == tenantId && b.IsActive);
-        if (bay == null) return new CreateReservationResult(CreateReservationOutcome.BayNotFound);
+            .ToListAsync();
+        if (lockedBays.SingleOrDefault() is not { IsActive: true })
+            return new CreateReservationResult(CreateReservationOutcome.BayNotFound);
 
         var endsAt = startsAt.AddMinutes(service.DurationMinutes);
 
@@ -388,6 +421,7 @@ public partial class ReservationsController : ControllerBase
             .AnyAsync(r =>
                 r.BayId == bayId &&
                 r.Status != ReservationStatus.Cancelled &&
+                r.Status != ReservationStatus.NoShow &&
                 r.StartsAt < endsAt &&
                 r.EndsAt > startsAt);
         if (conflict) return new CreateReservationResult(CreateReservationOutcome.SlotTaken);
@@ -427,6 +461,13 @@ public partial class ReservationsController : ControllerBase
 
         _db.Reservations.Add(reservation);
         await _db.SaveChangesAsync();
+        // Commit before the email: it must never go out for a rolled back
+        // reservation, and the bay lock must not be held during an external call.
+        await transaction.CommitAsync();
+
+        // A phone booking may have no address: nothing to send.
+        if (customerEmail is null)
+            return new CreateReservationResult(CreateReservationOutcome.Created, reservation);
 
         var emailSent = false;
         try
@@ -493,6 +534,7 @@ public partial class ReservationsController : ControllerBase
                 r.Status,
                 r.Notes,
                 r.CreatedBy,
+                r.PlateNumber,
                 Bay = new { r.Bay.Id, r.Bay.Name },
                 Service = new { r.Service.Id, r.Service.Name, r.Service.DurationMinutes, r.Service.PriceRsd },
                 Customer = new { r.Customer.Id, r.Customer.Name, r.Customer.Phone }
@@ -502,47 +544,81 @@ public partial class ReservationsController : ControllerBase
         return Ok(reservations);
     }
 
-    // PATCH /reservations/{id}/status
+    // PATCH /reservations/{id}/status — confirm or cancel only. InProgress and Completed
+    // belong to the wash (ADR-032), NoShow has its own endpoint.
     [HttpPatch("/reservations/{id}/status")]
     [Authorize(Roles = "Worker,Owner")]
-    public async Task<IActionResult> UpdateStatus(Guid id, [FromBody] UpdateStatusRequest request)
-    {
-        var tenantId = _tenantContext.TenantId;
-        if (tenantId is null) return Unauthorized();
-
-        var reservation = await _db.Reservations
-            .FirstOrDefaultAsync(r => r.Id == id && r.TenantId == tenantId);
-        if (reservation is null)
-            return NotFound();
-
-        if (reservation.Status == ReservationStatus.Completed)
-            return BadRequest("Cannot change status of a completed reservation");
-
-        reservation.Status = request.Status;
-        await _db.SaveChangesAsync();
-        return NoContent();
-    }
+    public Task<IActionResult> UpdateStatus(Guid id, [FromBody] UpdateStatusRequest request) =>
+        request.Status switch
+        {
+            ReservationStatus.Confirmed => ChangeStatusAsync(id, ReservationStatus.Confirmed, RefuseConfirm),
+            ReservationStatus.Cancelled => ChangeStatusAsync(id, ReservationStatus.Cancelled, RefuseCancel),
+            // Also undefined values: the serializer accepts any integer for an enum.
+            _ => ChangeStatusAsync(id, request.Status, _ => BadRequest(new { error = UnsupportedStatusError })),
+        };
 
     // DELETE /reservations/{id}
     [HttpDelete("/reservations/{id}")]
     [Authorize(Roles = "Worker,Owner")]
-    public async Task<IActionResult> CancelReservation(Guid id)
+    public Task<IActionResult> CancelReservation(Guid id) =>
+        ChangeStatusAsync(id, ReservationStatus.Cancelled, RefuseCancel);
+
+    // POST /reservations/{id}/no-show
+    [HttpPost("/reservations/{id}/no-show")]
+    [Authorize(Roles = "Worker,Owner")]
+    public Task<IActionResult> MarkNoShow(Guid id) =>
+        ChangeStatusAsync(id, ReservationStatus.NoShow, RefuseNoShow);
+
+    // Locks the reservation, so a wash cannot start from it while its status changes.
+    // `refuse` returns the answer when nothing may be written, null to go ahead.
+    private async Task<IActionResult> ChangeStatusAsync(
+        Guid id, ReservationStatus target, Func<Reservation, IActionResult?> refuse)
     {
-        var tenantId = _tenantContext.TenantId;
-        if (tenantId is null) return Unauthorized();
+        if (_tenantContext.TenantId is not { } tenantId) return Unauthorized();
 
-        var reservation = await _db.Reservations
-            .FirstOrDefaultAsync(r => r.Id == id && r.TenantId == tenantId);
-        if (reservation is null)
-            return NotFound();
+        await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
 
-        if (reservation.Status == ReservationStatus.Completed)
-            return BadRequest("Cannot cancel a completed reservation");
+        var reservation = await _db.LockReservationAsync(id, tenantId);
+        if (reservation is null) return NotFound(new { error = NotFoundError });
+        if (refuse(reservation) is { } answer) return answer;
 
-        reservation.Status = ReservationStatus.Cancelled;
+        _audit.SetReservationStatus(reservation, target);
         await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
         return NoContent();
     }
+
+    // A cancelled or no-show reservation is never revived: its slot may be taken.
+    private IActionResult? RefuseConfirm(Reservation reservation) => reservation.Status switch
+    {
+        ReservationStatus.Pending => null,
+        ReservationStatus.Confirmed => NoContent(),
+        ReservationStatus.InProgress => Conflict(new { error = InProgressError }),
+        ReservationStatus.Completed => BadRequest("Cannot change status of a completed reservation"),
+        ReservationStatus.Cancelled => Conflict(new { error = CancelledError }),
+        _ => Conflict(new { error = NoShowError }),
+    };
+
+    private IActionResult? RefuseCancel(Reservation reservation) => reservation.Status switch
+    {
+        ReservationStatus.Pending or ReservationStatus.Confirmed => null,
+        ReservationStatus.Cancelled => NoContent(),
+        ReservationStatus.InProgress => Conflict(new { error = InProgressError }),
+        ReservationStatus.Completed => BadRequest("Cannot cancel a completed reservation"),
+        _ => Conflict(new { error = NoShowError }),
+    };
+
+    private IActionResult? RefuseNoShow(Reservation reservation) => reservation.Status switch
+    {
+        ReservationStatus.Pending or ReservationStatus.Confirmed =>
+            reservation.StartsAt < _timeProvider.GetUtcNow().UtcDateTime
+                ? null
+                : Conflict(new { error = NotStartedError }),
+        ReservationStatus.NoShow => NoContent(),
+        ReservationStatus.InProgress => Conflict(new { error = InProgressError }),
+        ReservationStatus.Completed => Conflict(new { error = CompletedError }),
+        _ => Conflict(new { error = CancelledError }),
+    };
 
     // GET /reservations/stats?date=2026-05-01
     [HttpGet("/reservations/stats")]

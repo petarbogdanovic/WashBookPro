@@ -149,8 +149,8 @@ public static class TenantBootstrap
         await db.SaveChangesAsync(cancellationToken);
 
         logger.LogInformation(
-            "Bootstrapped tenant {TenantId} ({TenantSlug}) with owner {OwnerUserId} ({OwnerEmail}) and worker {WorkerUserId} ({WorkerEmail}).",
-            tenant.Id, tenant.Slug, owner.Id, owner.Email, worker.Id, worker.Email);
+            "Bootstrapped tenant {TenantId} ({TenantSlug}) with owner {OwnerUserId} and worker {WorkerUserId}.",
+            tenant.Id, tenant.Slug, owner.Id, worker.Id);
 
         return TenantBootstrapResult.Created;
     }

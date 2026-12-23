@@ -10,6 +10,8 @@ using WashBookPro.Api.Common.Persistence;
 using WashBookPro.Api.Modules.Auth.Services;
 using Microsoft.AspNetCore.Authentication.Google;
 using WashBookPro.Api.Modules.Tenants;
+using WashBookPro.Api.Modules.Washes;
+using WashBookPro.Api.Modules.Workers;
 using Serilog;
 using Serilog.Events;
 
@@ -71,6 +73,9 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ITenantContext, HttpContextTenantContext>();
+builder.Services.AddScoped<IWorkerContext, HttpContextWorkerContext>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<IAuditWriter, AuditWriter>();
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
@@ -164,11 +169,12 @@ app.UseSerilogRequestLogging(options =>
 
 app.UseHttpsRedirection();
 app.UseCors("Default");
-// After CORS, so a 429 still carries CORS headers and the browser can read it.
-app.UseRateLimiter();
 app.UseAuthentication();
 // After authentication, so TenantId/UserId from the JWT reach the logs.
 app.UseMiddleware<LogEnrichmentMiddleware>();
+// After CORS, so a 429 still carries CORS headers and the browser can read it, and
+// after authentication, because one limit is per signed-in user.
+app.UseRateLimiter();
 app.UseAuthorization();
 app.MapControllers();
 app.MapHealthChecks("/health");

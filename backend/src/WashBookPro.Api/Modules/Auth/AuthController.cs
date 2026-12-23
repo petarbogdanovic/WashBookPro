@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using WashBookPro.Api.Common.Extensions;
 using WashBookPro.Api.Modules.Auth.Dtos;
@@ -23,6 +24,16 @@ public class AuthController(IAuthService authService) : ControllerBase
         {
             return Unauthorized(new { error = ex.Message });
         }
+    }
+
+    // Anonymous and always 204, so nothing is revealed about the token.
+    [HttpPost("logout")]
+    [EnableRateLimiting(RateLimitingExtensions.LogoutPolicy)]
+    public async Task<IActionResult> Logout(
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] LogoutRequest? request)
+    {
+        await authService.LogoutAsync(request?.RefreshToken);
+        return NoContent();
     }
 
     [HttpPost("refresh")]

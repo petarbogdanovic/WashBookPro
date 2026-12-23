@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using WashBookPro.Api.Modules.Auth.Entities;
 using WashBookPro.Api.Modules.Customers.Entities;
 using WashBookPro.Api.Modules.Tenants.Entities;
+using WashBookPro.Api.Modules.Washes.Entities;
+using WashBookPro.Api.Modules.Workers.Entities;
 
 namespace WashBookPro.Api.Common.Persistence;
 
@@ -23,6 +25,9 @@ public class AppDbContext : DbContext
     public DbSet<Service> Services => Set<Service>();
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Reservation> Reservations => Set<Reservation>();
+    public DbSet<Worker> Workers => Set<Worker>();
+    public DbSet<Wash> Washes => Set<Wash>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -81,6 +86,52 @@ public class AppDbContext : DbContext
         {
             b.HasIndex(r => new { r.BayId, r.StartsAt });
             b.Property(r => r.PlateNumber).HasMaxLength(16);
+        });
+
+        modelBuilder.Entity<Worker>(b =>
+        {
+            b.HasKey(w => w.Id);
+            b.Property(w => w.Name).IsRequired().HasMaxLength(Worker.NameMaxLength);
+            b.Property(w => w.PinHash).IsRequired();
+            b.HasIndex(w => w.TenantId);
+            b.HasOne<Tenant>().WithMany().HasForeignKey(w => w.TenantId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Wash>(b =>
+        {
+            b.HasKey(w => w.Id);
+            b.Property(w => w.Id).ValueGeneratedNever();
+            b.Property(w => w.PlateNumber).IsRequired().HasMaxLength(Wash.PlateMaxLength);
+            b.Property(w => w.ListPriceRsd).HasPrecision(10, 2);
+            b.Property(w => w.PriceRsd).HasPrecision(10, 2);
+            b.Property(w => w.PriceReason).HasMaxLength(Wash.ReasonMaxLength);
+            b.Property(w => w.VoidReason).HasMaxLength(Wash.ReasonMaxLength);
+            b.HasIndex(w => new { w.TenantId, w.StartedAt });
+            b.HasIndex(w => new { w.TenantId, w.CompletedAt });
+            // One wash per reservation; a voided wash frees it again.
+            b.HasIndex(w => w.ReservationId)
+                .IsUnique()
+                .HasFilter("\"ReservationId\" IS NOT NULL AND \"VoidedAt\" IS NULL");
+            b.HasOne<Tenant>().WithMany().HasForeignKey(w => w.TenantId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(w => w.Bay).WithMany().HasForeignKey(w => w.BayId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(w => w.Service).WithMany().HasForeignKey(w => w.ServiceId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Reservation>().WithMany().HasForeignKey(w => w.ReservationId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(w => w.StartedBy).WithMany().HasForeignKey(w => w.StartedByWorkerId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(w => w.CompletedBy).WithMany().HasForeignKey(w => w.CompletedByWorkerId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Worker>().WithMany().HasForeignKey(w => w.VoidedByWorkerId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AuditLog>(b =>
+        {
+            b.HasKey(a => a.Id);
+            b.Property(a => a.EntityType).IsRequired().HasMaxLength(50);
+            b.Property(a => a.Action).IsRequired().HasMaxLength(50);
+            b.Property(a => a.OldValue).HasColumnType("jsonb");
+            b.Property(a => a.NewValue).HasColumnType("jsonb");
+            b.Property(a => a.Reason).HasMaxLength(Wash.ReasonMaxLength);
+            b.HasIndex(a => new { a.TenantId, a.At });
+            b.HasIndex(a => new { a.TenantId, a.EntityType, a.EntityId });
+            b.HasOne<Tenant>().WithMany().HasForeignKey(a => a.TenantId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 

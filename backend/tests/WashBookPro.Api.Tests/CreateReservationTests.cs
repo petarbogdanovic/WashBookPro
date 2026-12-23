@@ -32,12 +32,12 @@ public sealed class CreateReservationTests(PostgresFixture fixture)
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var body = await ReadCreateResponseAsync(response);
-        Assert.Equal((int)ReservationStatus.Pending, body.Status);
+        Assert.Equal((int)ReservationStatus.Confirmed, body.Status);
         Assert.True(body.EmailSent);
 
         var reservation = await _data.GetReservationAsync(body.Id);
         Assert.NotNull(reservation);
-        Assert.Equal(ReservationStatus.Pending, reservation.Status);
+        Assert.Equal(ReservationStatus.Confirmed, reservation.Status);
         Assert.Equal(ReservationCreatedBy.Customer, reservation.CreatedBy);
         Assert.Equal(At(9, 0).UtcDateTime, reservation.StartsAt);
         Assert.Equal(At(9, 30).UtcDateTime, reservation.EndsAt);

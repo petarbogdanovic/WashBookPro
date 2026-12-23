@@ -25,3 +25,7 @@ export const sentryOptions = {
     stackFrameVariables: false,
   },
 } satisfies BrowserOptions;
+
+// Browser only. A click or keypress breadcrumb copies the element's aria-label,
+// title and name, and buttons on the terminal and dashboard carry plates and names.
+export const breadcrumbOptions = { dom: false };

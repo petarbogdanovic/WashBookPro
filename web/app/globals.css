@@ -142,6 +142,57 @@
   --wb-error: #EF4444;
 }
 
+/* Worker terminal themes (ADR-032 section 5). The attribute sits on <html>, so
+   portaled dialogs get the same tokens. --wb-accent stays the only accent;
+   --wb-accent-text is the same hue, tuned for text and markers. */
+:root {
+  --wb-surface: #FFFFFF;
+  --wb-surface-muted: #F1F0EB;
+  --wb-border-strong: #85827A;
+  --wb-accent-text: #1D4ED8;
+  --wb-success: #15803D;
+  --wb-on-success: #FFFFFF;
+  --wb-danger: #B91C1C;
+  --wb-on-danger: #FFFFFF;
+  --wb-warning: #92400E;
+  --wb-on-warning: #FFFFFF;
+  --wb-overlay: rgba(10, 14, 39, 0.7);
+}
+
+[data-terminal-theme="light"] {
+  color-scheme: light;
+  --wb-muted: #4D5063;
+}
+
+[data-terminal-theme="dark"] {
+  color-scheme: dark;
+  --wb-bg: #0B0F1F;
+  --wb-fg: #F3F4F8;
+  --wb-muted: #B4B9CC;
+  --wb-surface: #171C30;
+  --wb-surface-muted: #11162A;
+  --wb-border: #2C3350;
+  --wb-border-strong: #69729A;
+  --wb-accent-text: #8FB0FF;
+  --wb-success: #4ADE80;
+  --wb-on-success: #052E16;
+  --wb-danger: #FCA5A5;
+  --wb-on-danger: #2A0A0A;
+  --wb-warning: #FBBF24;
+  --wb-on-warning: #2B1A02;
+  --wb-overlay: rgba(0, 0, 0, 0.7);
+}
+
+[data-terminal-theme] body {
+  background: var(--wb-bg);
+  color: var(--wb-fg);
+}
+
+[data-terminal-theme] :focus-visible {
+  outline: 3px solid var(--wb-accent-text);
+  outline-offset: 2px;
+}
+
 .input-field {
-  @apply w-full bg-gray-800 border border-gray-700 text-white rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors;
+  @apply w-full min-h-14 rounded-xl px-4 py-3 text-base transition-colors bg-[var(--wb-surface)] border border-[var(--wb-border-strong)] text-[var(--wb-fg)] placeholder:text-[var(--wb-muted)];
 }

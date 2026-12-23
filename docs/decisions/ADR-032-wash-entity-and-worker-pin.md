@@ -60,6 +60,8 @@ cenu, razlog niže cene, način plaćanja (keš ili kartica) i podatke o stornu
   sa claim-om `worker_id`.
 - Radnik na pranju se uzima samo iz tokena, nikad iz tela zahteva.
 - Posle 5 pogrešnih pokušaja radnik je zaključan 5 minuta.
+  Izmena 2026-12-23: od Sprinta A4 svako sledeće zaključavanje traje duže (5 min, 15 min,
+  1 h), a brojač zaključavanja se ne briše istekom vremena. Traži novu kolonu.
 - Tablet odjavljuje radnika posle 2 minuta mirovanja.
 - Radnike i PIN-ove uređuje samo vlasnik. Prikazuju se svi aktivni radnici, bez
   rasporeda smena.

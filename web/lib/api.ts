@@ -6,6 +6,8 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    // The parsed error body, for answers that carry more than a message.
+    public data?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "ApiError";
@@ -16,61 +18,69 @@ type RequestOptions = {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   token?: string;
+  signal?: AbortSignal;
+  // Finishes even if the page is left.
+  keepalive?: boolean;
 };
+
+// Stops waiting when the signal fires; the promise itself keeps running. A
+// refresh must not be aborted: the rotated token in its answer would be lost.
+function unlessAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
 
 export async function apiFetch<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<T> {
-  const { method = "GET", body, token } = options;
+  const { method = "GET", body, token, signal, keepalive } = options;
 
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-  };
+  const send = (authToken: string | null) =>
+    fetch(`${API_URL}${path}`, {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      signal,
+      keepalive,
+    });
 
-  const resolvedToken = token ?? (typeof window !== "undefined" ? getAccessToken() : null);
-  if (resolvedToken) {
-    headers["Authorization"] = `Bearer ${resolvedToken}`;
-  }
-  
+  const sentToken = token ?? (typeof window !== "undefined" ? getAccessToken() : null);
+  let response = await send(sentToken);
 
-  const response = await fetch(`${API_URL}${path}`, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  // A 401 from the login request means wrong credentials, not an expired session.
+  if (response.status === 401 && !token && path !== "/auth/login") {
+    // A request that finishes late may find the token already renewed.
+    const current = getAccessToken();
+    const result = current && current !== sentToken ? "refreshed" : await unlessAborted(tryRefresh(), signal);
 
-  if (response.status === 401 && !options.token) {
-    const refreshed = await tryRefresh();
-    if (refreshed) {
-      const newToken = getAccessToken();
-      const retryResponse = await fetch(`${API_URL}${path}`, {
-        method,
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${newToken}`,
-        },
-        body: body ? JSON.stringify(body) : undefined,
-      });
-      if (!retryResponse.ok) {
-        throw new ApiError(retryResponse.status, retryResponse.statusText);
-      }
-      if (retryResponse.status === 204) return undefined as T;
-      return retryResponse.json() as Promise<T>;
-    } else {
+    if (result === "unavailable") {
+      throw new ApiError(0, "Nije moguće povezati se sa serverom.");
+    }
+    if (result === "expired") {
       logout();
       window.location.href = "/login";
       throw new ApiError(401, "Session expired");
     }
+    response = await send(getAccessToken());
   }
 
   if (!response.ok) {
     let message = response.statusText;
+    let data: Record<string, string> | undefined;
     try {
-      const data = await response.json();
-      message = data.error ?? data.message ?? data.title ?? message;
+      data = await response.json();
+      message = data?.error ?? data?.message ?? data?.title ?? message;
     } catch {}
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, message, data);
   }
 
   if (response.status === 204) {

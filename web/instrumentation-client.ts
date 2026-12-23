@@ -1,4 +1,4 @@
 import * as Sentry from "@sentry/nextjs";
-import { sentryOptions } from "./lib/sentry-options";
+import { breadcrumbOptions, sentryOptions } from "./lib/sentry-options";
 
-Sentry.init(sentryOptions);
+Sentry.init({ ...sentryOptions, integrations: [Sentry.breadcrumbsIntegration(breadcrumbOptions)] });

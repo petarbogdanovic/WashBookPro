@@ -38,6 +38,7 @@ public sealed class PostgresFixture : IAsyncLifetime
             // builds its own factory with low limits.
             builder.UseSetting("RateLimiting:Reservations:PermitLimit", "100000");
             builder.UseSetting("RateLimiting:Login:PermitLimit", "100000");
+            builder.UseSetting("RateLimiting:Logout:PermitLimit", "100000");
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IEmailService>();
