@@ -86,6 +86,7 @@ public class AppDbContext : DbContext
             b.Property(u => u.PasswordHash).IsRequired();
             b.Property(u => u.Role).IsRequired().HasMaxLength(50);
             b.Property(u => u.RefreshToken).HasMaxLength(512);
+            b.Property(u => u.PreviousRefreshToken).HasMaxLength(512);
             b.HasIndex(u => u.Email).IsUnique();
             b.ToTable(t => t.HasCheckConstraint("CK_Users_Email_Normalized", "\"Email\" = lower(btrim(\"Email\"))"));
         });

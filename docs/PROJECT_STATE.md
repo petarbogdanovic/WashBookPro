@@ -3,7 +3,7 @@
 **Poslednje ažuriranje:** 2026-12-23
 **Aktivan developer:** Solo (Petar Bogdanović)
 **Trenutna faza:** Faza A. A2, A3 i A4 su spojeni (PR #3, #4, #5). Dopune A4 su na grani
-`sprint/A4-dopune`. Testovi 2026-12-23: backend 807/807, Playwright 265/265.
+`sprint/A4-dopune`. Testovi 2026-12-23: backend 823/823, Playwright 265/265.
 Sprintovi A2, A3 i A4 su odobreni da idu jedan za drugim (Petar, 2026-12-22).
 Cilj je Kapija A → B do 10. januara 2027.
 
@@ -635,7 +635,12 @@ Referentni obrazac: booking flow (`web/app/book/[slug]/CategoryStep.tsx:61-63`, 
 
 ### Ostalo
 
-- **S1, rešeno u A4 Gate 1 (PR #4), izgubljen odgovor na refresh** (A2 Gate 1, 2026-12-22): ako server zameni refresh
+- **S1, rešeno u A4 Gate 1, PR #4** (2026-12-23): prethodni token važi još 5 minuta
+  i jednom, a tada se gasi tekući, pa sesija ostaje jedna. Odjava radi i sa prethodnim tokenom.
+  Hook `PASS` 772/772, Playwright `session` 23/23, pravi HTTP zahtevi 9/9, reviewer `ODOBRENO`.
+  ADR-005 je dopunjen (Petar odobrio 2026-12-23). Bez Web Locks
+  (samo običan http) dva taba i dalje mogu da se odjave; produkcija je na https.
+- **S1, prvobitni nalaz (rešen, vidi iznad), izgubljen odgovor na refresh** (A2 Gate 1, 2026-12-22): ako server zameni refresh
   token, a odgovor se izgubi zbog prekida mreže, tablet ostaje sa poništenim tokenom i sledeći
   pokušaj ga odjavi (`AuthService.cs:49-52`). Predlog: kratak period u kome važi i prethodni
   token.

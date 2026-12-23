@@ -30,10 +30,17 @@ JWT konfiguracija (Secret, Issuer, Audience) se čita iz `appsettings` / User Se
 
 **Refresh token rotacija** — pri svakom uspešnom pozivu `/auth/refresh` stari refresh token se odmah zamenjuje novim. Na ovaj način otkrivamo eventualno preuzimanje tokena (token reuse detection) jer stari token postaje nevažeći čim bude iskorišćen.
 
+**Izmena 2026-12-23 (odobrio Petar): prethodni token važi još 5 minuta, i to samo jednom.** Kada se odgovor servera izgubi zbog prekida mreže, tablet ostaje sa starim tokenom i bio bi odjavljen usred posla. Zato se prethodni token prihvata još jednom u roku od 5 minuta. Tada se tekući token gasi i izdaje se nov, pa uvek postoji samo jedna sesija. Odjava radi i sa prethodnim tokenom, a nova prijava ga briše.
+
+Prihvaćen rizik:
+
+- Ukraden, već zamenjen token može u tih 5 minuta jednom da otvori sesiju. Pravi korisnik je tada odjavljen pri sledećem osvežavanju, a njegova nova prijava gasi tuđu sesiju.
+- Ako neko prvi iskoristi ukraden važeći token, a korisnik u roku od 5 minuta pošalje isti, tuđa sesija se gasi, ali korisnik krađu ne primećuje.
+
 ---
 
 ## Posledice
 
 - Svaki zaštićeni endpoint mora imati `[Authorize]` atribut; endpointi bez atributa su javno dostupni.
-- Refresh token rotacija znači da klijent mora da zapamti i ažurira refresh token nakon svakog poziva `/auth/refresh` — stari token odmah postaje nevažeći.
+- Refresh token rotacija znači da klijent mora da zapamti i ažurira refresh token nakon svakog poziva `/auth/refresh` — stari token važi još najviše 5 minuta i samo jednom (izmena 2026-12-23).
 - `IDesignTimeDbContextFactory` (korišćen od strane EF Core alata pri kreiranju migracija) mora koristiti `NullTenantContext` jer nema HTTP kontekst tokom dizajn-time operacija.
