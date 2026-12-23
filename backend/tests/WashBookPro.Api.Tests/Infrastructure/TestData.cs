@@ -136,6 +136,20 @@ public sealed class TestData(PostgresFixture fixture)
         await db.SaveChangesAsync();
     }
 
+    public async Task CreateLogoAsync(Guid tenantId)
+    {
+        using var scope = fixture.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.TenantLogos.Add(new TenantLogo
+        {
+            TenantId = tenantId,
+            Data = TestImages.Png(),
+            ContentType = "image/png",
+            Version = "seeded",
+        });
+        await db.SaveChangesAsync();
+    }
+
     // A wash written directly, in progress unless said otherwise. Each extra is a new
     // service of that duration.
     public async Task CreateWashAsync(

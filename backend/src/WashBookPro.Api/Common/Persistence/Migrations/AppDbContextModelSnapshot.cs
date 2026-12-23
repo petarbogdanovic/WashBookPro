@@ -305,6 +305,10 @@ namespace WashBookPro.Api.Common.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<string>("BrandColor")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
                     b.Property<TimeOnly?>("ClosingTime")
                         .HasColumnType("time without time zone");
 
@@ -337,6 +341,30 @@ namespace WashBookPro.Api.Common.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("Tenants");
+                });
+
+            modelBuilder.Entity("WashBookPro.Api.Modules.Tenants.Entities.TenantLogo", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("Version")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("TenantId");
+
+                    b.ToTable("TenantLogos");
                 });
 
             modelBuilder.Entity("WashBookPro.Api.Modules.Tenants.Entities.TenantOpeningHours", b =>
@@ -607,6 +635,15 @@ namespace WashBookPro.Api.Common.Persistence.Migrations
                     b.HasOne("WashBookPro.Api.Modules.Tenants.Entities.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WashBookPro.Api.Modules.Tenants.Entities.TenantLogo", b =>
+                {
+                    b.HasOne("WashBookPro.Api.Modules.Tenants.Entities.Tenant", null)
+                        .WithOne()
+                        .HasForeignKey("WashBookPro.Api.Modules.Tenants.Entities.TenantLogo", "TenantId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

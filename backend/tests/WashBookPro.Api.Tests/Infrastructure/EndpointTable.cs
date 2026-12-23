@@ -59,6 +59,7 @@ public static class EndpointTable
         new("GET", "/services", Public),
         new("GET", "/tenants", Public),
         new("GET", "/tenants/by-slug/{slug}", Public),
+        new("GET", "/tenants/by-slug/{slug}/logo", Public),
         new("POST", "/reservations", Public),
         new("POST", "/auth/login", Public),
         new("POST", "/auth/refresh", Public),
@@ -112,6 +113,13 @@ public static class EndpointTable
         new("PUT", "/tenant/opening-hours", OwnerOnly, Body: _ => Enumerable.Range(1, 7)
             .Select(day => new { day, opensAt = "09:00", closesAt = "17:00" })
             .ToArray()),
+
+        // ---- wash settings and logo -------------------------------------------------
+        new("GET", "/tenant/settings", OwnerOnly),
+        new("PUT", "/tenant/settings", OwnerOnly,
+            Body: _ => new { name = "Taken", address = "Nova 1", phone = "018 1", brandColor = "#112233" }),
+        new("PUT", "/tenant/logo", OwnerOnly, Body: _ => TestImages.Content(TestImages.Png(), "image/png")),
+        new("DELETE", "/tenant/logo", OwnerOnly),
 
         // ---- daily report, cash count and audit ---------------------------------------
         new("GET", "/reports/daily", OwnerOnly, Query: Date),

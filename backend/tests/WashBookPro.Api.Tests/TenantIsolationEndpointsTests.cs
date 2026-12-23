@@ -169,6 +169,7 @@ public sealed class TenantIsolationEndpointsTests(PostgresFixture fixture)
             var wash = await s.StartedAsync();
             var extra = await s.Data.CreateServiceAsync(s.Tenant.Id, 15);
             Assert.Equal(HttpStatusCode.OK, (await s.AddExtraAsync(wash, extra.Id)).StatusCode);
+            await s.Data.CreateLogoAsync(s.Tenant.Id);
             await s.ExecuteAsync(db => db.TenantOpeningHours.Add(
                 new TenantOpeningHours { Id = Guid.NewGuid(), TenantId = s.Tenant.Id, Day = 1 }));
             await s.ExecuteAsync(db => db.CashCounts.Add(new CashCount

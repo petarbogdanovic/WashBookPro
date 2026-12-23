@@ -290,6 +290,10 @@ public sealed class RolesTests(PostgresFixture fixture, CallerTokens tokens) : I
         if (endpoint.Route is not ("/washes/{id}/complete" or "/washes/{id}/extras"))
             Assert.Equal(HttpStatusCode.OK, (await scenario.CompleteAsync(wash)).StatusCode);
 
+        // Only an existing logo can be deleted.
+        if (endpoint.Key == "DELETE /tenant/logo")
+            await scenario.Data.CreateLogoAsync(scenario.Tenant.Id);
+
         // The wash already has the scenario's service, so an extra has to be another one.
         var service = endpoint.Route == "/washes/{id}/extras"
             ? await scenario.Data.CreateServiceAsync(scenario.Tenant.Id, 15)
@@ -339,7 +343,8 @@ public sealed class RolesTests(PostgresFixture fixture, CallerTokens tokens) : I
         if (endpoint.Method is "POST" or "PUT" or "PATCH")
         {
             object body = targets is null ? new { } : endpoint.Body?.Invoke(targets) ?? new { };
-            request.Content = JsonContent.Create(body);
+            // The logo is sent as it is, everything else as JSON.
+            request.Content = body as HttpContent ?? JsonContent.Create(body);
         }
 
         try

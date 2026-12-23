@@ -5,11 +5,12 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using WashBookPro.Api.Common.Persistence;
 using WashBookPro.Api.Modules.Tenants.Entities;
+using WashBookPro.Api.Modules.Washes;
 
 namespace WashBookPro.Api.Modules.Tenants;
 
 [ApiController]
-public class TenantsController(AppDbContext db, ITenantContext tenantContext) : ControllerBase
+public class TenantsController(AppDbContext db, ITenantContext tenantContext, IAuditWriter audit) : ControllerBase
 {
     private const string AllDaysError = "Pošaljite svih sedam dana, svaki tačno jednom.";
     private const string BothTimesError = "Unesite i početak i kraj radnog vremena, ili nijedno za neradan dan.";
@@ -101,14 +102,10 @@ public class TenantsController(AppDbContext db, ITenantContext tenantContext) : 
 
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
 
-        // Serializes parallel saves of one tenant. NO KEY: rows that only reference the
-        // tenant can still be inserted meanwhile.
-        var tenants = await db.Tenants
-            .FromSqlInterpolated($"""SELECT * FROM "Tenants" WHERE "Id" = {tenantId} FOR NO KEY UPDATE""")
-            .ToListAsync();
-        if (tenants.SingleOrDefault() is not { } tenant) return Unauthorized();
+        if (await db.LockTenantAsync(tenantId) is not { } tenant) return Unauthorized();
 
         var rows = await db.TenantOpeningHours.Where(h => h.TenantId == tenantId).ToListAsync();
+        var before = OpeningHours.Week(tenant, rows);
         foreach (var (day, opensAt, closesAt) in parsed)
         {
             var row = rows.FirstOrDefault(r => r.Day == day);
@@ -123,10 +120,15 @@ public class TenantsController(AppDbContext db, ITenantContext tenantContext) : 
             row.ClosesAt = closesAt;
         }
 
+        var after = OpeningHours.Week(tenant, rows);
+        if (!before.SequenceEqual(after))
+            audit.Add(nameof(Tenant), tenantId, "tenant.opening_hours",
+                new { openingHours = before }, new { openingHours = after }, asAccount: true);
+
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
 
-        return Ok(OpeningHours.Week(tenant, rows));
+        return Ok(after);
     }
 
     private static bool TryParseTime(string value, out TimeOnly time) =>

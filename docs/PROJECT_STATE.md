@@ -465,7 +465,7 @@ prvobitnog plana, na Petrov zahtev).
 | 5 | Dashboard: pregled dana, kasa i razlike, audit log, storno (vlasnik), nalaz B. | frontend-dev | `playwright test owner-day` | ✅, sa pravim API-jem proveriti u Gate 4 |
 | 5a | Zakazivanje na terminalu nudi samo slobodne termine (Petar, 2026-12-23: nudilo je i zauzete); dugme „Zakaži termin“; poruke na srpskom. | frontend-dev | `playwright test phone-booking terminal-day` | ✅ |
 | 5b | Svetla i tamna tema u dashboardu (sunce i mesec, kao na terminalu); boje svih ekrana dashboarda prelaze na `--wb-*` tokene. | frontend-dev | `playwright test dashboard-theme owner-day workers` | ✅ |
-| 6 | Podešavanja perionice, API: naziv, logo, boja, adresa, telefon, mapa. | backend-dev | `dotnet test --filter "FullyQualifiedName~TenantSettings"` | |
+| 6 | Podešavanja perionice, API: naziv, logo, boja, adresa, telefon, mapa. | backend-dev | `dotnet test --filter "FullyQualifiedName~TenantSettings"` | ✅ osim javne boje i logoa |
 | 7 | Podešavanja i QR kod u dashboardu; javna stranica i terminal sa podacima perionice; „undefined“ i „Car/Van“. | frontend-dev | `playwright test settings booking` | ✅ |
 | 8 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | |
 
@@ -506,6 +506,14 @@ prvobitnog plana, na Petrov zahtev).
   - Reviewer: tri važna nalaza (zastareli zbirovi, zaglavljeno učitavanje, gubitak unosa pri kasnom
     odgovoru); `design-reviewer`: četiri važne primedbe. Ispravljeno, zatim oba `ODOBRENO`.
   - Prihvaćeno: prelazak na drugi dan strelicama odbacuje nesačuvan unos kase bez pitanja.
+- **Gate 6, delimično (2026-12-23):** podešavanja perionice (`GET/PUT /tenant/settings`), logo u bazi do
+  200 KB (`PUT/DELETE /tenant/logo`, javni `GET /tenants/by-slug/{slug}/logo`), samo za vlasnika;
+  izmene ulaze u istoriju promena, bez broja telefona.
+  - Hook: `PASS`, 721/721 (648 + 73). Pravi HTTP zahtevi: 19/19. Migracija dodaje kolonu `BrandColor`
+    i tabelu `TenantLogos`. Reviewer: `ODOBRENO`.
+  - **Čeka Petra:** boja i logo još nisu u javnim podacima (`by-slug`), pa ih kupci i terminal ne vide.
+    `OpeningHoursTests` tačno nabraja javna polja, a izmena očekivanja u postojećem testu traži
+    odobrenje (hook je zbog toga jednom dao `FAIL-3X`). Izmena je spremna, van repozitorijuma.
 - **Gate 7 ✅ (2026-12-23):** stranica „Podešavanja“ (podaci, logo, boja, radno vreme), QR kod za štampu
   i link; javna stranica sa zaglavljem perionice, radnim vremenom, mapom i obaveštenjem o podacima;
   naziv i logo na terminalu. Rešeni „undefined“ (kategorija nije pratila uslugu) i „Car/Van“.
