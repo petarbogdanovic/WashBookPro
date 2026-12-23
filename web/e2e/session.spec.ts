@@ -238,6 +238,23 @@ test("no tokens at all sends the user to login", async ({ page }) => {
   await expect(page).toHaveURL(/\/login/);
 });
 
+test("the root address leads a visitor without a session to the login", async ({ browser }) => {
+  // Without this the context inherits the worker's storageState from the fixtures.
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+
+  // Temporary: a browser would remember a permanent one.
+  const answer = await page.request.get("/", { maxRedirects: 0 });
+  expect(answer.status()).toBe(307);
+  expect(answer.headers().location).toBe("/login");
+
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("button", { name: "Prijavi se" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Nazad na početnu/ })).toHaveCount(0);
+  await context.close();
+});
+
 test("session cookie lasts days and is renewed by a refresh", async ({ page, context }) => {
   const secondsLeft = async () => {
     const cookie = (await context.cookies()).find((c) => c.name === "washbook_authed");
