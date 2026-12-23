@@ -26,7 +26,9 @@ export function CategoryStep({ services, loading, error, state, dispatch }: Prop
 
     return (
         <div className="space-y-6">
-            <h2 className="text-xl font-bold text-[var(--wb-fg)]">Izaberi kategoriju</h2>
+            <h2 tabIndex={-1} className="text-xl font-bold text-[var(--wb-fg)] outline-none">
+                Izaberi kategoriju
+            </h2>
 
             {loading && <p className="text-sm text-[var(--wb-muted)]">Učitavanje usluga…</p>}
             {error && (
@@ -45,7 +47,7 @@ export function CategoryStep({ services, loading, error, state, dispatch }: Prop
                                         type="button"
                                         onClick={() => dispatch({ type: "SELECT_CATEGORY", category: cat })}
                                         className={[
-                                            "px-4 py-2 rounded-full text-sm font-medium border transition-colors",
+                                            "px-4 py-2 max-lg:min-h-11 max-lg:min-w-11 rounded-full text-sm font-medium border transition-colors",
                                             active
                                                 ? "bg-[var(--wb-accent)] text-white border-[var(--wb-accent)]"
                                                 : "bg-white text-[var(--wb-fg)] border-[var(--wb-border)] hover:border-[var(--wb-accent)]/40",

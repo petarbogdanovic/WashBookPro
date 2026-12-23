@@ -43,25 +43,27 @@ const dayPickerFormatters = {
     formatWeekdayName: (weekday: Date) => weekday.toLocaleDateString("sr-Latn-RS", { weekday: "short" }),
 };
 
+// On a phone the calendar uses most of the card's padding, so that the arrows and
+// days are at least 44px.
 const dayPickerClassNames = {
-    root: "text-[var(--wb-fg)]",
+    root: "text-[var(--wb-fg)] max-lg:-mx-4",
     months: "relative",
     month: "space-y-3",
-    nav: "absolute inset-x-0 top-0 h-9 flex items-center justify-between",
+    nav: "absolute inset-x-0 top-0 h-9 max-lg:h-11 flex items-center justify-between",
     button_previous:
-        "p-1.5 rounded-lg text-[var(--wb-fg)] hover:bg-[var(--wb-bg)] aria-disabled:opacity-30 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent transition-colors",
+        "p-1.5 max-lg:size-11 max-lg:flex max-lg:items-center max-lg:justify-center rounded-lg text-[var(--wb-fg)] hover:bg-[var(--wb-bg)] aria-disabled:opacity-30 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent transition-colors",
     button_next:
-        "p-1.5 rounded-lg text-[var(--wb-fg)] hover:bg-[var(--wb-bg)] aria-disabled:opacity-30 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent transition-colors",
+        "p-1.5 max-lg:size-11 max-lg:flex max-lg:items-center max-lg:justify-center rounded-lg text-[var(--wb-fg)] hover:bg-[var(--wb-bg)] aria-disabled:opacity-30 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent transition-colors",
     chevron: "fill-current w-4 h-4",
-    month_caption: "h-9 flex items-center justify-center",
+    month_caption: "h-9 max-lg:h-11 flex items-center justify-center",
     caption_label: "text-sm font-semibold text-[var(--wb-fg)]",
     month_grid: "w-full border-collapse mt-1",
     weekdays: "flex",
     weekday: "flex-1 text-center text-xs font-medium uppercase tracking-wide text-[var(--wb-muted)] pb-2",
     week: "flex w-full",
-    day: "group flex-1 text-center p-0.5",
+    day: "group flex-1 text-center p-0.5 max-lg:px-0",
     day_button:
-        "w-9 h-9 mx-auto flex items-center justify-center rounded-full text-sm font-medium text-[var(--wb-fg)] transition-colors hover:bg-[var(--wb-accent)]/10 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent group-data-[selected=true]:bg-[var(--wb-accent)] group-data-[selected=true]:text-white group-data-[selected=true]:hover:bg-[var(--wb-accent)] group-data-[today=true]:font-bold group-data-[today=true]:text-[var(--wb-accent)] group-data-[today=true]:group-data-[selected=true]:text-white",
+        "w-9 h-9 max-lg:w-full max-lg:max-w-11 max-lg:h-11 mx-auto flex items-center justify-center rounded-full text-sm font-medium text-[var(--wb-fg)] transition-colors hover:bg-[var(--wb-accent)]/10 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent group-data-[selected=true]:bg-[var(--wb-accent)] group-data-[selected=true]:text-white group-data-[selected=true]:hover:bg-[var(--wb-accent)] group-data-[today=true]:font-bold group-data-[today=true]:text-[var(--wb-accent)] group-data-[today=true]:group-data-[selected=true]:text-white",
 };
 
 // Gate D2: real step 2. Availability is fetched once by BookingFlow
@@ -77,7 +79,9 @@ export function DateTimeStep({ state, dispatch, slots, loading, error, openingHo
 
     return (
         <div className="space-y-6">
-            <h2 className="text-xl font-bold text-[var(--wb-fg)]">Datum i vreme</h2>
+            <h2 tabIndex={-1} className="text-xl font-bold text-[var(--wb-fg)] outline-none">
+                Datum i vreme
+            </h2>
 
             {state.slotTakenNotice && (
                 <p className="rounded-xl border border-[var(--wb-danger)]/30 bg-[var(--wb-danger)]/10 px-4 py-3 text-sm text-[var(--wb-danger)]">
@@ -101,7 +105,7 @@ export function DateTimeStep({ state, dispatch, slots, loading, error, openingHo
             />
 
             {state.date && (
-                <div className="space-y-3">
+                <div data-times className="space-y-3 scroll-my-3">
                     <p className="text-sm text-[var(--wb-muted)]">{formatDateSr(selectedDate!)}</p>
 
                     {loading && <p className="text-sm text-[var(--wb-muted)]">Učitavanje termina…</p>}
@@ -130,7 +134,7 @@ export function DateTimeStep({ state, dispatch, slots, loading, error, openingHo
                                             })
                                         }
                                         className={[
-                                            "rounded-xl border py-3 text-sm font-semibold transition-colors",
+                                            "rounded-xl border py-3 max-lg:min-h-11 text-sm font-semibold transition-colors",
                                             selected
                                                 ? "border-[var(--wb-accent)] bg-[var(--wb-accent)]/10 text-[var(--wb-fg)]"
                                                 : "border-[var(--wb-border)] bg-white text-[var(--wb-fg)] hover:border-[var(--wb-accent)]/40",
@@ -145,10 +149,10 @@ export function DateTimeStep({ state, dispatch, slots, loading, error, openingHo
                 </div>
             )}
 
-            <div className="flex items-center gap-3 pt-2">
+            <div className="flex items-center gap-3 pt-2 max-lg:flex-col max-lg:items-stretch">
                 <button
                     onClick={() => dispatch({ type: "BACK" })}
-                    className="px-4 py-2.5 rounded-xl text-sm font-semibold text-[var(--wb-fg)] border border-[var(--wb-border)] hover:border-[var(--wb-fg)]/30 transition-colors"
+                    className="px-4 py-2.5 max-lg:min-h-11 rounded-xl text-sm font-semibold text-[var(--wb-fg)] border border-[var(--wb-border)] hover:border-[var(--wb-fg)]/30 transition-colors"
                 >
                     ← Nazad
                 </button>

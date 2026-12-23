@@ -17,35 +17,27 @@ export function useAvailability(
     date: string | undefined,
     refreshToken: number,
 ): AvailabilityState {
-    const [slots, setSlots] = useState<Timeslot[]>([]);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState(false);
+    const wanted = serviceId && date ? `${slug}|${serviceId}|${date}|${refreshToken}` : null;
+    // The answer is kept with what was asked, so that the first render after a new
+    // pick already says "loading" and never shows the times of the previous one.
+    const [answer, setAnswer] = useState<{ key: string; slots: Timeslot[]; error: boolean } | null>(null);
 
     useEffect(() => {
-        if (!serviceId || !date) {
-            setSlots([]);
-            setLoading(false);
-            setError(false);
-            return;
-        }
+        if (!wanted || !serviceId || !date) return;
 
         let cancelled = false;
-        setLoading(true);
-        setError(false);
         getAvailability(slug, date, serviceId)
             .then((data) => {
-                if (!cancelled) setSlots(data);
+                if (!cancelled) setAnswer({ key: wanted, slots: data, error: false });
             })
             .catch(() => {
-                if (!cancelled) setError(true);
-            })
-            .finally(() => {
-                if (!cancelled) setLoading(false);
+                if (!cancelled) setAnswer({ key: wanted, slots: [], error: true });
             });
         return () => {
             cancelled = true;
         };
-    }, [slug, serviceId, date, refreshToken]);
+    }, [wanted, slug, serviceId, date]);
 
-    return { slots, loading, error };
+    const current = answer && answer.key === wanted ? answer : null;
+    return { slots: current?.slots ?? [], loading: wanted !== null && !current, error: current?.error ?? false };
 }
