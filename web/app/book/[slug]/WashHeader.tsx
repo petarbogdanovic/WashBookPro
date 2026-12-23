@@ -13,7 +13,18 @@ export const telHref = (phone: string) => `tel:${phone.replace(/[^\d+]/g, "")}`;
 
 // Rendered once for both layouts. Only the client renders it (the tenant is
 // fetched there), so "today" is the reader's Belgrade day.
-export function WashHeader({ slug, tenant, heading = "h1" }: { slug: string; tenant: TenantInfo; heading?: "h1" | "p" }) {
+export function WashHeader({
+  slug,
+  tenant,
+  heading = "h1",
+  compact = false,
+}: {
+  slug: string;
+  tenant: TenantInfo;
+  heading?: "h1" | "p";
+  // On a phone, only the logo and the name.
+  compact?: boolean;
+}) {
   const [weekOpen, setWeekOpen] = useState(false);
   const todayNumber = belgradeWeekday(new Date());
   const week = tenant.openingHours ?? [];
@@ -30,7 +41,7 @@ export function WashHeader({ slug, tenant, heading = "h1" }: { slug: string; ten
         color={tenant.brandColor}
         logoSrc={tenant.logoVersion ? tenantLogoUrl(slug, tenant.logoVersion) : null}
       />
-      <div className="px-4 py-1 text-sm text-[var(--wb-fg)]">
+      <div className={`px-4 py-1 text-sm text-[var(--wb-fg)] ${compact ? "max-lg:hidden" : ""}`}>
         {tenant.address && (
           <p className="flex flex-wrap items-center gap-x-3">
             <span className="min-w-0 break-words">{tenant.address}</span>

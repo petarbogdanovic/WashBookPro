@@ -2,8 +2,9 @@
 
 **Poslednje ažuriranje:** 2026-12-23
 **Aktivan developer:** Solo (Petar Bogdanović)
-**Trenutna faza:** Faza A. A2, A3 i A4 su spojeni (PR #3, #4, #5). Dopune A4 su na grani
-`sprint/A4-dopune`. Testovi 2026-12-23: backend 823/823, Playwright 265/265.
+**Trenutna faza:** Faza A. A2, A3 i A4 su spojeni (PR #3, #4, #5, #6). Zakazivanje sa telefona je na grani
+`sprint/A4-telefon`. Testovi 2026-12-23: backend 823/823, Playwright 265/265 pre te grane. U kodu posle
+nje nema više zadataka do Kapije A → B; ostaju server, DNS, Resend, backup van servera, dogovor i razgovori.
 Sprintovi A2, A3 i A4 su odobreni da idu jedan za drugim (Petar, 2026-12-22).
 Cilj je Kapija A → B do 10. januara 2027.
 
@@ -583,6 +584,7 @@ Petar potvrdio 2026-12-23.
 | 7 | Odobrene dopune posle pregleda: C1 (15 pogrešnih PIN-ova ukupno), boja i logo na javnoj strani, otkazano istog dana u pregledu, najmanje 20 min unapred. | backend-dev, frontend-dev | `--filter-class "*WorkerPin*"`, pravi HTTP | gotovo, `2fe61b6` |
 | 8 | Online rezervacija najviše 60 dana unapred. | backend-dev, frontend-dev | `--filter-class "*ReservationHorizon*"`, `playwright test booking`, pravi HTTP | gotovo: dan 60 prolazi, dan 61 dobija 400; stari testovi koji zakazuju 2030. rade sa lažnim satom (odobrio Petar) |
 | 9 | Lista čekanja uklonjena, `/` vodi na prijavu. | frontend-dev | `playwright test session` | gotovo |
+| 10 | Zakazivanje sa telefona, za QR kod (Petar odobrio 2026-12-23): polja bez uvećavanja i sa automatskim popunjavanjem, strana sama dolazi do sledećeg koraka, veći kalendar i dugmad, manje zaglavlje posle prvog koraka, naziv perionice na potvrdi. (Svako vreme jednom i sa više boksova server je već radio; sada je pokriveno i testom.) | frontend-dev | `playwright test booking` na 360×640 i 390×844, sa jednim i tri boksa; `design-reviewer`; na kraju pravi telefon | gotovo na grani `sprint/A4-telefon`, `booking` 52/52, oba pregleda `ODOBRENO`; pravi telefon (iPhone) se proverava kad aplikacija bude na serveru |
 
 Van gate-ova, radi Petar: server, DNS, Resend domen, uptime monitor, provera na tabletu.
 

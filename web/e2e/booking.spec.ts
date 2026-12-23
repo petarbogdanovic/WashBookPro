@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import QRCode from "qrcode";
 import { ROLES, SLUG } from "./roles";
 
@@ -617,4 +617,262 @@ test("real booking, from opening the page to the confirmation, then cancelled", 
     expect(cancelled.status()).toBe(204);
     await staff.close();
   }
+});
+
+// What a customer who scanned the QR code holds in the hand.
+const HANDS = [
+  { width: 360, height: 640 },
+  { width: 390, height: 844 },
+];
+
+// As the server answers: each start once, sorted, with the bay that is free at it.
+const FREE = [
+  ["09:00", "b2"],
+  ["10:00", "b1"],
+  ["11:00", "b3"],
+];
+
+async function mockTimes(page: Page, free: string[][]) {
+  await page.route(`${API}/availability**`, (route) => {
+    if (route.request().method() === "OPTIONS") return route.fallback();
+    const date = new URL(route.request().url()).searchParams.get("date");
+    const slots = free.map(([time, bayId]) => ({
+      startsAt: `${date}T${time}:00+01:00`,
+      endsAt: `${date}T${time.slice(0, 2)}:59:00+01:00`,
+      bayId,
+      bayName: `Boks ${bayId.slice(1)}`,
+    }));
+    return route.fulfill({ json: slots, headers: CORS });
+  });
+}
+
+async function mockBays(page: Page, bays: 1 | 3) {
+  const api = await mockApi(page);
+  if (bays === 3) await mockTimes(page, FREE);
+  return api;
+}
+
+// The time buttons look as buttons, and each day sits in the middle of its cell.
+async function looksRight(page: Page) {
+  await expect(times(page).first()).toHaveCSS("font-weight", "600");
+  await expect(times(page).first()).toHaveCSS("font-size", "14px");
+  const offsets = await visible(page, "[data-day] button").evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const inner = button.getBoundingClientRect();
+      const outer = button.parentElement!.getBoundingClientRect();
+      return Math.abs(inner.x + inner.width / 2 - (outer.x + outer.width / 2));
+    }),
+  );
+  expect(offsets.length).toBeGreaterThan(27);
+  expect(Math.max(...offsets)).toBeLessThanOrEqual(1);
+}
+
+const stepHeading = (page: Page, name: string) => visible(page, `h2:text-is("${name}")`);
+
+// The open step was brought to the top of the screen, and focus is on its heading.
+async function atTop(page: Page, name: string) {
+  const heading = stepHeading(page, name);
+  await expect(heading).toBeFocused();
+  // Within the range, not only under its top: a smooth scroll passes through on its way.
+  await expect
+    .poll(async () => {
+      const { y } = (await heading.boundingBox())!;
+      return y >= 0 && y < 60;
+    })
+    .toBe(true);
+}
+
+async function atLeast(locator: Locator, size: { width?: number; height: number }) {
+  await expect(locator.first()).toBeVisible();
+  for (const element of await locator.all()) {
+    const box = (await element.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(size.height);
+    if (size.width) expect(box.width).toBeGreaterThanOrEqual(size.width);
+  }
+}
+
+const noSideScroll = async (page: Page) =>
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+for (const size of HANDS) {
+  const name = `${size.width}x${size.height}`;
+  for (const bays of [1, 3] as const) {
+    test(`phone, ${bays} bay(s): the whole booking stays on the screen: ${name}`, async ({ page }) => {
+      const api = await mockBays(page, bays);
+      await open(page, size);
+      const header = page.locator("header");
+      const shot = (what: string) =>
+        bays === 1 ? page.screenshot({ path: `${screens()}/phone-${what}-${name}.png` }) : Promise.resolve();
+      // Nothing moves on the first load.
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      await noSideScroll(page);
+      await atLeast(visible(page, "button.rounded-full"), { width: 44, height: 44 });
+      await shot("step1");
+
+      await page.getByRole("button", { name: /Kombi — obično pranje/ }).click();
+      await atTop(page, "Datum i vreme");
+      await expect(header.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(header.getByRole("img", { name: "Logo: Autopraonica Perić" })).toBeVisible();
+      await expect(header.getByRole("link")).toHaveCount(0);
+      await expect(header.getByRole("button")).toHaveCount(0);
+      await expect(header).not.toContainText("Bulevar", { useInnerText: true });
+      await expect(header).not.toContainText("Za otkazivanje", { useInnerText: true });
+      await atLeast(page.getByRole("button", { name: /(next|previous) month/i }), { width: 44, height: 44 });
+      await atLeast(visible(page, "[data-day] button"), { width: 44, height: 44 });
+      await atLeast(page.getByRole("button", { name: "← Nazad" }), { height: 44 });
+      await noSideScroll(page);
+      await shot("step2");
+
+      await dayCell(page, "2026-12-28").click();
+      await expect(times(page).first()).toBeInViewport({ ratio: 1 });
+      await expect(times(page)).toHaveText(bays === 3 ? ["09:00", "10:00", "11:00"] : ["09:00"]);
+      await atLeast(times(page), { width: 44, height: 44 });
+      await looksRight(page);
+      await shot("times");
+
+      await times(page).first().click();
+      await atTop(page, "Podaci");
+      await noSideScroll(page);
+      await shot("step3");
+
+      for (const [label, autocomplete] of [
+        ["Ime i prezime", "name"],
+        ["Telefon", "tel"],
+        ["Email", "email"],
+        ["Registarska tablica", "off"],
+        ["Napomena", null],
+      ] as const) {
+        const input = field(page, label);
+        if (autocomplete) await expect(input).toHaveAttribute("autocomplete", autocomplete);
+        expect(await input.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+        await visible(page, `label:has-text("${label}")`).click();
+        await expect(input).toBeFocused();
+      }
+      await expect(field(page, "Telefon")).toHaveAttribute("inputmode", "tel");
+      await expect(field(page, "Email")).toHaveAttribute("inputmode", "email");
+      await expect(field(page, "Registarska tablica")).toHaveAttribute("autocapitalize", "characters");
+      await expect(field(page, "Registarska tablica")).toHaveAttribute("spellcheck", "false");
+      // Ids are not repeated between the two mounted layouts.
+      expect(
+        await page.evaluate(() => {
+          const ids = [...document.querySelectorAll("[id]")].map((el) => el.id);
+          return ids.length - new Set(ids).size;
+        }),
+      ).toBe(0);
+
+      await fillCustomer(page, "Marko Marković", "marko.markovic.veoma.duga.adresa@example.com");
+      const next = page.getByRole("button", { name: "Dalje" });
+      await atLeast(next, { width: size.width - 80, height: 44 });
+      await atLeast(page.getByRole("button", { name: "← Nazad" }), { height: 44 });
+      await next.click();
+
+      await atTop(page, "Potvrda");
+      // The header is above the screen here, so the wash is named among the details.
+      await expect(page.getByRole("definition").filter({ hasText: "Autopraonica Perić" })).toBeInViewport();
+      const confirm = page.getByRole("button", { name: "Potvrdi rezervaciju" });
+      await atLeast(confirm, { width: size.width - 80, height: 44 });
+      await atLeast(page.getByRole("button", { name: "← Nazad" }), { height: 44 });
+      await noSideScroll(page);
+      await shot("step4");
+
+      // Back, and by tapping a finished row.
+      await page.getByRole("button", { name: "← Nazad" }).click();
+      await atTop(page, "Podaci");
+      await page.getByRole("button", { name: /Datum i vreme/ }).click();
+      await atTop(page, "Datum i vreme");
+      await page.getByRole("button", { name: "← Nazad" }).click();
+      await expect(stepHeading(page, "Izaberi kategoriju")).toBeInViewport({ ratio: 1 });
+      await expect(header.getByRole("link", { name: "Otvori mapu" })).toBeVisible();
+      await expect(header).toContainText("Za otkazivanje termina pozovite perionicu.", { useInnerText: true });
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+
+      await page.getByRole("button", { name: /Kombi — obično pranje/ }).click();
+      await times(page).last().click();
+      await next.click();
+      await confirm.click();
+      await expect(page).toHaveURL(`http://localhost:3000${PAGE}/success?id=r1`);
+      expect(api.sent).toHaveLength(1);
+      // The bay of the chosen time.
+      expect(api.sent[0]).toMatchObject(
+        bays === 3
+          ? { bayId: "b3", startsAt: "2026-12-28T11:00:00+01:00" }
+          : { bayId: "b1", startsAt: "2026-12-28T09:00:00+01:00" },
+      );
+    });
+  }
+}
+
+test("desktop: the header stays full and the page does not scroll by itself", async ({ page }) => {
+  await mockBays(page, 3);
+  // Playwright scrolls on its own before a click, so the page's own calls are counted.
+  await page.addInitScript(() => {
+    const scrolls: string[] = [];
+    Object.assign(window, { scrolls });
+    Element.prototype.scrollIntoView = () => void scrolls.push("into view");
+    window.scrollTo = () => void scrolls.push("to");
+  });
+  await open(page, SIZES[1]);
+  const full = () => expect(page.locator("header").getByRole("link", { name: "Otvori mapu" })).toBeVisible();
+
+  await full();
+  await page.getByRole("button", { name: /Kombi — obično pranje/ }).click();
+  await full();
+  await dayCell(page, "2026-12-28").click();
+  await expect(times(page)).toHaveText(["09:00", "10:00", "11:00"]);
+  await looksRight(page);
+  await times(page).first().click();
+  await full();
+  await fillCustomer(page, "Marko Marković", "marko@example.com");
+  await page.getByRole("button", { name: "Dalje" }).click();
+  await full();
+  await expect(page.getByRole("button", { name: "Potvrdi rezervaciju" })).toBeVisible();
+  await expect(visible(page, 'dt:text-is("Perionica")')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { scrolls: string[] }).scrolls)).toEqual([]);
+});
+
+test("phone: with many times the first ones are in sight after picking a day", async ({ page }) => {
+  await mockApi(page);
+  const many = Array.from({ length: 20 }, (_, i) => [
+    `${String(8 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`,
+    "b1",
+  ]);
+  await mockTimes(page, many);
+  await open(page, HANDS[0]);
+  await page.getByRole("button", { name: /Kombi — obično pranje/ }).click();
+  await atTop(page, "Datum i vreme");
+  await dayCell(page, "2026-12-28").click();
+
+  await expect(times(page)).toHaveCount(20);
+  await expect(times(page).nth(0)).toBeInViewport({ ratio: 1 });
+  await expect(times(page).nth(1)).toBeInViewport({ ratio: 1 });
+  // Let the smooth scroll end before the picture.
+  let last = -1;
+  await expect
+    .poll(async () => {
+      const y = await page.evaluate(() => window.scrollY);
+      const still = y === last;
+      last = y;
+      return still;
+    })
+    .toBe(true);
+  await expect(times(page).nth(0)).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: `${screens()}/phone-times-many-360x640.png` });
+});
+
+test("phone: with reduced motion a step is reached without a smooth scroll", async ({ page }) => {
+  await mockApi(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => {
+    const behaviors: unknown[] = [];
+    Object.assign(window, { behaviors });
+    const into = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (options) {
+      behaviors.push((options as ScrollIntoViewOptions).behavior);
+      into.call(this, options);
+    };
+  });
+  await open(page);
+  await page.getByRole("button", { name: /Kombi — obično pranje/ }).click();
+  await atTop(page, "Datum i vreme");
+  expect(await page.evaluate(() => (window as unknown as { behaviors: string[] }).behaviors)).toEqual(["instant"]);
 });

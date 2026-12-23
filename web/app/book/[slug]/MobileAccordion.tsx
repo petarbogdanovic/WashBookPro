@@ -1,5 +1,6 @@
 "use client";
 
+import { useLayoutEffect, useRef } from "react";
 import { Service, Timeslot } from "@/lib/booking-api";
 import { BookingAction, BookingState } from "./bookingReducer";
 import { isStepFilled, stepSummaryLabel } from "./summary";
@@ -20,6 +21,7 @@ interface Props {
     availabilityError: boolean;
     openingHours?: OpeningHoursDay[];
     phone?: string | null;
+    washName?: string;
     state: BookingState;
     dispatch: (action: BookingAction) => void;
 }
@@ -40,11 +42,50 @@ export function MobileAccordion({
     availabilityError,
     openingHours,
     phone,
+    washName,
     state,
     dispatch,
 }: Props) {
+    const listRef = useRef<HTMLDivElement>(null);
+    const cardRef = useRef<HTMLDivElement>(null);
+    const previous = useRef({ step: state.step, date: state.date });
+    const awaitingTimes = useRef(false);
+
+    // Keeps what the customer has to do next on the screen: the open step when the
+    // step changes, and the times of a picked day once they have arrived.
+    useLayoutEffect(() => {
+        const before = previous.current;
+        previous.current = { step: state.step, date: state.date };
+        const list = listRef.current;
+        const card = cardRef.current;
+        // No boxes means this tree is the hidden one (desktop).
+        if (!list || !card || list.getClientRects().length === 0) return;
+        const behavior: ScrollBehavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? "instant"
+            : "smooth";
+
+        if (before.step !== state.step) {
+            awaitingTimes.current = false;
+            // Without the extra height a short last step could not reach the top.
+            list.style.minHeight =
+                state.step === 1 ? "" : `calc(100svh + ${card.offsetTop - list.offsetTop}px)`;
+            // The heading, not a field, so the on-screen keyboard stays closed.
+            card.querySelector("h2")?.focus({ preventScroll: true });
+            // Step 1 is shown with the whole header of the wash above it.
+            if (state.step === 1) window.scrollTo({ top: 0, behavior });
+            else card.scrollIntoView({ block: "start", behavior });
+            return;
+        }
+
+        if (before.date !== state.date) awaitingTimes.current = true;
+        if (awaitingTimes.current && !availabilityLoading) {
+            awaitingTimes.current = false;
+            card.querySelector("[data-times]")?.scrollIntoView({ block: "nearest", behavior });
+        }
+    }, [state.step, state.date, availabilityLoading]);
+
     return (
-        <div className="space-y-3">
+        <div ref={listRef} className="space-y-3">
             {STEP_META.map((meta) => {
                 const isActive = meta.step === state.step;
                 const filled = isStepFilled(meta.step, state);
@@ -53,7 +94,8 @@ export function MobileAccordion({
                     return (
                         <div
                             key={meta.step}
-                            className="rounded-2xl border border-[var(--wb-accent)] bg-white p-5"
+                            ref={cardRef}
+                            className="scroll-mt-3 rounded-2xl border border-[var(--wb-accent)] bg-white p-5"
                         >
                             {meta.step === 1 ? (
                                 <CategoryStep
@@ -75,7 +117,13 @@ export function MobileAccordion({
                             ) : meta.step === 3 ? (
                                 <CustomerDetailsStep slug={slug} state={state} dispatch={dispatch} />
                             ) : (
-                                <ConfirmationStep slug={slug} phone={phone} state={state} dispatch={dispatch} />
+                                <ConfirmationStep
+                                    slug={slug}
+                                    phone={phone}
+                                    washName={washName}
+                                    state={state}
+                                    dispatch={dispatch}
+                                />
                             )}
                         </div>
                     );

@@ -49,7 +49,7 @@ export default function BookingFlow({ slug }: Props) {
         <div className="min-h-screen bg-[var(--wb-bg)]">
             {tenant && (
                 <div className="max-w-5xl mx-auto px-4 pt-4 lg:px-8 lg:pt-8">
-                    <WashHeader slug={slug} tenant={tenant} />
+                    <WashHeader slug={slug} tenant={tenant} compact={state.step > 1} />
                 </div>
             )}
 
@@ -100,6 +100,7 @@ export default function BookingFlow({ slug }: Props) {
                     availabilityError={availabilityError}
                     openingHours={tenant?.openingHours}
                     phone={tenant?.phone}
+                    washName={tenant?.name}
                     state={state}
                     dispatch={dispatch}
                 />

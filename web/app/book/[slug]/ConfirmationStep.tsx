@@ -20,6 +20,8 @@ interface Props {
     slug: string;
     // The wash's number, offered when online booking is limited.
     phone?: string | null;
+    // Given on a phone only, where the header is above the screen at this step.
+    washName?: string;
     state: BookingState;
     dispatch: (action: BookingAction) => void;
 }
@@ -30,7 +32,7 @@ interface Props {
 // fetch triggered (see availabilityRefreshToken in bookingReducer.ts) — everything
 // else they typed survives. A 400 with a message shows it, with a way back to the
 // customer's data. Any other failure (network/500) is a plain inline message.
-export function ConfirmationStep({ slug, phone, state, dispatch }: Props) {
+export function ConfirmationStep({ slug, phone, washName, state, dispatch }: Props) {
     const router = useRouter();
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -94,9 +96,19 @@ export function ConfirmationStep({ slug, phone, state, dispatch }: Props) {
 
     return (
         <div className="space-y-6">
-            <h2 className="text-xl font-bold text-[var(--wb-fg)]">Potvrda</h2>
+            <h2 tabIndex={-1} className="text-xl font-bold text-[var(--wb-fg)] outline-none">
+                Potvrda
+            </h2>
 
-            <dl className="space-y-3 text-sm">
+            {/* A long email or note wraps instead of widening a phone's screen. */}
+            <dl className="space-y-3 text-sm [&_dd]:min-w-0 [&_dd]:[overflow-wrap:anywhere]">
+                {washName && (
+                    <div className="flex justify-between gap-4 lg:hidden">
+                        <dt className="text-[var(--wb-muted)] shrink-0">Perionica</dt>
+                        <dd className="font-medium text-[var(--wb-fg)] text-right">{washName}</dd>
+                    </div>
+                )}
+
                 <div className="flex justify-between gap-4">
                     <dt className="text-[var(--wb-muted)] shrink-0">Usluga</dt>
                     <dd className="font-medium text-[var(--wb-fg)] text-right">
@@ -166,7 +178,7 @@ export function ConfirmationStep({ slug, phone, state, dispatch }: Props) {
                     {rejected && (
                         <button
                             onClick={() => dispatch({ type: "JUMP_TO_STEP", step: 3 })}
-                            className="mt-1 font-semibold text-[var(--wb-accent)] underline"
+                            className="mt-1 max-lg:block max-lg:min-h-11 font-semibold text-[var(--wb-accent)] underline"
                         >
                             Izmeni podatke
                         </button>
@@ -174,18 +186,18 @@ export function ConfirmationStep({ slug, phone, state, dispatch }: Props) {
                 </div>
             )}
 
-            <div className="flex items-center gap-3 pt-2">
+            <div className="flex items-center gap-3 pt-2 max-lg:flex-col-reverse max-lg:items-stretch">
                 <button
                     onClick={() => dispatch({ type: "BACK" })}
                     disabled={submitting}
-                    className="px-4 py-2.5 rounded-xl text-sm font-semibold text-[var(--wb-fg)] border border-[var(--wb-border)] hover:border-[var(--wb-fg)]/30 transition-colors disabled:opacity-50"
+                    className="px-4 py-2.5 max-lg:min-h-11 rounded-xl text-sm font-semibold text-[var(--wb-fg)] border border-[var(--wb-border)] hover:border-[var(--wb-fg)]/30 transition-colors disabled:opacity-50"
                 >
                     ← Nazad
                 </button>
                 <button
                     onClick={handleConfirm}
                     disabled={submitting}
-                    className="px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-[var(--wb-accent)] hover:bg-[var(--wb-accent)]/90 transition-colors disabled:opacity-50"
+                    className="px-4 py-2.5 max-lg:min-h-11 rounded-xl text-sm font-semibold text-white bg-[var(--wb-accent)] hover:bg-[var(--wb-accent)]/90 transition-colors disabled:opacity-50"
                 >
                     {submitting ? "Slanje…" : "Potvrdi rezervaciju"}
                 </button>
