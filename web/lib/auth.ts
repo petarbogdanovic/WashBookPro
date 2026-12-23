@@ -196,9 +196,9 @@ async function requestRefresh(refreshToken: string): Promise<RefreshResult> {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ refreshToken }),
-      // A timeout is "unavailable" below and does not sign out by itself. But if the
-      // server had already rotated the token, the next refresh gets 401 and does
-      // (finding S1, to be solved in Sprint A4).
+      // A timeout is "unavailable" below and does not sign out. If the server had
+      // already rotated the token, it accepts the old one once more for 5 minutes;
+      // a later refresh gets 401 and signs out.
       signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
     });
 

@@ -14,5 +14,9 @@ public class User : ITenantScoped
     public string Role { get; set; } = string.Empty;
     public string? RefreshToken { get; set; }
     public DateTimeOffset? RefreshTokenExpiresAt { get; set; }
+    // The token the last refresh replaced: it works once more, for a client that
+    // never got the answer.
+    public string? PreviousRefreshToken { get; set; }
+    public DateTimeOffset? PreviousRefreshTokenExpiresAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }

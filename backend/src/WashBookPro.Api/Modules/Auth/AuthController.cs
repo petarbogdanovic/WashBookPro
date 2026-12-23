@@ -41,12 +41,17 @@ public class AuthController(IAuthService authService) : ControllerBase
     {
         try
         {
-            var response = await authService.RefreshAsync(request);
+            var response = await authService.RefreshAsync(request, HttpContext.RequestAborted);
             return Ok(response);
         }
         catch (UnauthorizedAccessException ex)
         {
             return Unauthorized(new { error = ex.Message });
+        }
+        // Nobody reads this answer; it only keeps a lost connection out of the error log.
+        catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            return StatusCode(StatusCodes.Status499ClientClosedRequest);
         }
     }
 }

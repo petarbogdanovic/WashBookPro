@@ -6,7 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace WashBookPro.Api.Tests.Infrastructure;
 
 // A server clock the test sets, so a whole story over several days can be told through
-// the API at any time of day. Token lifetimes use the real clock and are not affected.
+// the API at any time of day. Access token lifetimes use the real clock and are not affected.
 public sealed class MovableClock : TimeProvider
 {
     private long _ticks;
