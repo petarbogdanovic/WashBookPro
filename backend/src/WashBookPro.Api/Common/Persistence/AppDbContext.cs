@@ -100,6 +100,9 @@ public class AppDbContext : DbContext
             b.Property(c => c.PhoneNumber).HasMaxLength(50);
             b.Property(c => c.GoogleId).HasMaxLength(128);
             b.Property(c => c.RefreshToken).HasMaxLength(512);
+            // A request that read the account before its password changed or was removed
+            // must not write over it.
+            b.Property(c => c.PasswordHash).IsConcurrencyToken();
             b.HasIndex(c => c.Email).IsUnique();
             b.HasIndex(c => c.GoogleId).IsUnique().HasFilter("\"GoogleId\" IS NOT NULL");
         });

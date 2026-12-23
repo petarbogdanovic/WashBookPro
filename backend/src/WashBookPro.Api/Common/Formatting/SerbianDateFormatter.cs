@@ -21,10 +21,10 @@ public static class SerbianDateFormatter
     };
 
     // DateTime.DayOfWeek: Sunday=0 .. Saturday=6, matching DayNames' index order.
-    public static string FormatLong(DateTime date)
-    {
-        var dayName = DayNames[(int)date.DayOfWeek];
-        var monthName = MonthNames[date.Month - 1];
-        return $"{dayName}, {date.Day}. {monthName} {date.Year}.";
-    }
+    public static string FormatLong(DateTime date) =>
+        $"{DayNames[(int)date.DayOfWeek]}, {FormatDate(date)}";
+
+    // "14. januar 2030."
+    public static string FormatDate(DateTime date) =>
+        $"{date.Day}. {MonthNames[date.Month - 1]} {date.Year}.";
 }

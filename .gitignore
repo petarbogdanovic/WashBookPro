@@ -80,6 +80,11 @@ infra/.env
 infra/.env.prod
 infra/bootstrap.env
 
+# === Database backups — customer data, NEVER commit =================
+
+*.dump
+*.dump.part
+
 # === Certificates and keys — NEVER commit ============================
 
 *.pfx

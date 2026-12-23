@@ -789,10 +789,11 @@ public partial class ReservationsController : ControllerBase
         return (await washes.CountAsync(), await washes.SumAsync(w => w.PriceRsd ?? 0));
     }
 
+    // Public callers only. A switched-off wash is answered like an unknown one.
     private async Task<Tenant?> ResolveTenantAsync(string tenantSlug)
     {
         return await _db.Tenants
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(t => t.Slug == tenantSlug);
+            .FirstOrDefaultAsync(t => t.Slug == tenantSlug && t.IsActive);
     }
 }
