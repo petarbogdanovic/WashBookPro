@@ -105,9 +105,10 @@ export interface WalkInPayload {
 }
 
 export async function getReservations(
-  date: string
+  date: string,
+  signal?: AbortSignal
 ): Promise<TerminalReservation[]> {
-  return apiFetch<TerminalReservation[]>(`/reservations?date=${date}`);
+  return apiFetch<TerminalReservation[]>(`/reservations?date=${date}`, { signal });
 }
 
 export async function cancelReservation(id: string): Promise<void> {
@@ -128,6 +129,7 @@ export async function createWalkIn(
   return apiFetch(`/reservations/walk-in`, {
     method: "POST",
     body: payload,
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
 }
 

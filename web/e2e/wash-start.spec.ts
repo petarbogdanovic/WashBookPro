@@ -89,6 +89,11 @@ async function mockApi(page: Page) {
   await page.route("**/services?tenantSlug=*", (route) => route.fulfill(json(services)));
   await page.route("**/bays/public?tenantSlug=*", (route) => route.fulfill(json([bay])));
   await page.route("**/terminal/workers", (route) => route.fulfill(json(api.workers)));
+  await page.route("**/availability?*", (route) =>
+    route.fulfill(
+      json([{ startsAt: "2026-12-23T08:00:00Z", endsAt: "2026-12-23T08:30:00Z", bayId: bay.id, bayName: bay.name }]),
+    ),
+  );
   await page.route("**/reservations/walk-in", (route) => {
     if (route.request().method() === "OPTIONS") return route.fallback();
     api.walkIns.push(route.request().postDataJSON());
@@ -679,14 +684,15 @@ test("a phone reservation needs no email and takes the viewed day", async ({ pag
   const api = await mockApi(page);
   await open(page);
   await page.getByRole("button", { name: "Sledeći dan" }).click();
-  await page.getByRole("button", { name: "Zakaži" }).click();
-  const dialog = page.locator("div.fixed").filter({ hasText: "Nova rezervacija" });
+  await page.getByRole("button", { name: "Zakaži termin" }).click();
+  const dialog = page.locator("div.fixed").filter({ hasText: "Zakaži termin" });
   await dialog.locator('[name="customerName"]').fill("Petar Perić");
   await dialog.locator('[name="customerPhone"]').fill("+381601112223");
-  await expect(dialog.locator('[name="date"]')).toHaveValue("2026-12-23");
+  await expect(dialog.getByLabel("Datum")).toHaveText("sreda, 23. decembar 2026.");
+  await dialog.getByRole("button", { name: "09:00 Boks 1" }).click();
   await dialog.getByRole("button", { name: "Kreiraj rezervaciju" }).click();
 
-  await expect(page.getByRole("heading", { name: "Nova rezervacija" })).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Zakaži termin" })).toBeHidden();
   expect(api.walkIns).toHaveLength(1);
   expect(api.walkIns[0]).not.toHaveProperty("customerEmail");
   await expect(page.getByText(/walk-?in/i)).toHaveCount(0);
@@ -697,14 +703,15 @@ for (const size of SIZES) {
     await page.setViewportSize(size);
     await mockApi(page);
     await open(page);
-    await page.getByRole("button", { name: "Zakaži" }).click();
+    await page.getByRole("button", { name: "Zakaži termin" }).click();
     const submit = page.getByRole("button", { name: "Kreiraj rezervaciju" });
-    await expect(page.getByRole("heading", { name: "Nova rezervacija" })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("heading", { name: "Zakaži termin" })).toBeInViewport({ ratio: 1 });
     await expect(submit).toBeInViewport({ ratio: 1 });
     // And the message of a submit from the bottom of the form.
+    await expect(page.getByTestId("free-slots")).toBeVisible();
     await page.getByText("Napomena").scrollIntoViewIfNeeded();
     await submit.click();
-    await expect(page.getByText("Sva obavezna polja moraju biti popunjena.")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText("Izaberite vreme.")).toBeInViewport({ ratio: 1 });
     await expect(submit).toBeInViewport({ ratio: 1 });
   });
 }
@@ -730,7 +737,7 @@ const noHorizontalScroll = async (page: Page) =>
   ).toBeLessThanOrEqual(0);
 
 const settle = (page: Page) =>
-  page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  page.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)));
 
 for (const size of SIZES) {
   const label = `${size.width}x${size.height}`;

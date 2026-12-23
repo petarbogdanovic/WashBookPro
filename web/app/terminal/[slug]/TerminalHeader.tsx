@@ -39,8 +39,8 @@ export default function TerminalHeader({ date, today, onStep, onToday, onOpenCal
         >
           {theme === "dark" ? <Sun className="size-7" /> : <Moon className="size-7" />}
         </button>
-        <button onClick={onNewReservation} className={`${button} px-4 ${isPast ? "invisible" : ""}`}>
-          Zakaži
+        <button onClick={onNewReservation} className={`${button} whitespace-nowrap px-4 ${isPast ? "invisible" : ""}`}>
+          Zakaži termin
         </button>
         <button
           onClick={onNewWash}

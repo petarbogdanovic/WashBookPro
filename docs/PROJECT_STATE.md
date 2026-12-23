@@ -463,7 +463,7 @@ prvobitnog plana, na Petrov zahtev).
 | 3 | Radno vreme po danima i neradni dan; pranje u toku zauzima boks za online termine; B5, S4. | backend-dev | `dotnet test --filter "FullyQualifiedName~Availability\|FullyQualifiedName~OpeningHours"` | ✅ |
 | 4 | Dnevni presek iz `Wash`, stanje kase i POS zbir, pregled audit loga, API. | backend-dev | `dotnet test --filter "FullyQualifiedName~DailyReport\|FullyQualifiedName~CashCount"` | |
 | 5 | Dashboard: pregled dana, kasa i razlike, audit log, storno (vlasnik), nalaz B. | frontend-dev | `playwright test owner-day` | ✅, sa pravim API-jem proveriti u Gate 4 |
-| 5a | Zakazivanje na terminalu nudi samo slobodne termine (Petar, 2026-12-23: nudilo je i zauzete); dugme „Zakaži termin“; poruke na srpskom. | frontend-dev | `playwright test phone-booking terminal-day` | |
+| 5a | Zakazivanje na terminalu nudi samo slobodne termine (Petar, 2026-12-23: nudilo je i zauzete); dugme „Zakaži termin“; poruke na srpskom. | frontend-dev | `playwright test phone-booking terminal-day` | ✅ |
 | 5b | Svetla i tamna tema u dashboardu (sunce i mesec, kao na terminalu); boje svih ekrana dashboarda prelaze na `--wb-*` tokene. | frontend-dev | `playwright test dashboard-theme owner-day workers` | |
 | 6 | Podešavanja perionice, API: naziv, logo, boja, adresa, telefon, mapa. | backend-dev | `dotnet test --filter "FullyQualifiedName~TenantSettings"` | |
 | 7 | Podešavanja i QR kod u dashboardu; javna stranica i terminal sa podacima perionice; „undefined“ i „Car/Van“. | frontend-dev | `playwright test settings booking` | |
@@ -506,6 +506,14 @@ prvobitnog plana, na Petrov zahtev).
   - Reviewer: tri važna nalaza (zastareli zbirovi, zaglavljeno učitavanje, gubitak unosa pri kasnom
     odgovoru); `design-reviewer`: četiri važne primedbe. Ispravljeno, zatim oba `ODOBRENO`.
   - Prihvaćeno: prelazak na drugi dan strelicama odbacuje nesačuvan unos kase bez pitanja.
+- **Gate 5a ✅ (2026-12-23):** „Zakaži termin“ na terminalu nudi samo slobodne termine sa servera, a boks
+  dolazi uz termin. „Drugo vreme“ (sat i minut, 24 h) je za dogovor van spiska. Posle prekida veze
+  forma prvo proveri da li je rezervacija već upisana, pa ne nastaje dupla.
+  - Hook: `PASS` (`tsc`). Playwright `phone-booking terminal-day wash-start`: 69/69, uz jedan test na
+    pravom API-ju (svako pokretanje ostavlja jednu otkazanu rezervaciju u dev bazi).
+  - Izmenjeni postojeći testovi: nazivi i koraci nove forme u `wash-start` i `terminal-day`.
+  - Reviewer: jedan važan nalaz (dupla rezervacija posle prekida) i pet sitnih; `design-reviewer`: dve
+    važne primedbe. Ispravljeno, zatim oba `ODOBRENO`.
 
 ## Predlozi zadataka za naredne sprintove
 

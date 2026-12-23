@@ -445,11 +445,16 @@ export default function TerminalView({ slug }: Props) {
         />
       )}
 
-      {newReservationOpen && date && (
+      {newReservationOpen && date && today && (
         <NewReservationDialog
           slug={slug}
           date={date}
-          onClose={() => setNewReservationOpen(false)}
+          today={today}
+          onClose={() => {
+            setNewReservationOpen(false);
+            // An unanswered attempt may have been saved.
+            reload();
+          }}
           onSuccess={() => {
             setNewReservationOpen(false);
             reload();
