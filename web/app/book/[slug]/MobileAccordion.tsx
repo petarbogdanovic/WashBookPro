@@ -8,6 +8,7 @@ import { DateTimeStep } from "./DateTimeStep";
 import { CustomerDetailsStep } from "./CustomerDetailsStep";
 import { ConfirmationStep } from "./ConfirmationStep";
 import { STEP_META } from "./stepMeta";
+import type { OpeningHoursDay } from "@/lib/opening-hours";
 
 interface Props {
     slug: string;
@@ -17,6 +18,7 @@ interface Props {
     availabilitySlots: Timeslot[];
     availabilityLoading: boolean;
     availabilityError: boolean;
+    openingHours?: OpeningHoursDay[];
     state: BookingState;
     dispatch: (action: BookingAction) => void;
 }
@@ -35,6 +37,7 @@ export function MobileAccordion({
     availabilitySlots,
     availabilityLoading,
     availabilityError,
+    openingHours,
     state,
     dispatch,
 }: Props) {
@@ -65,9 +68,10 @@ export function MobileAccordion({
                                     slots={availabilitySlots}
                                     loading={availabilityLoading}
                                     error={availabilityError}
+                                    openingHours={openingHours}
                                 />
                             ) : meta.step === 3 ? (
-                                <CustomerDetailsStep state={state} dispatch={dispatch} />
+                                <CustomerDetailsStep slug={slug} state={state} dispatch={dispatch} />
                             ) : (
                                 <ConfirmationStep slug={slug} state={state} dispatch={dispatch} />
                             )}

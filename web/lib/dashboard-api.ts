@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import { ReservationCreatedBy, type PaymentMethod, type Wash } from "@/lib/terminal-api";
+import type { OpeningHoursDay } from "@/lib/opening-hours";
 
 export type BayItem = {
   id: string;
@@ -204,4 +205,39 @@ export async function getAudit(date: string, important: boolean, before?: string
   const query = new URLSearchParams({ date, important: String(important) });
   if (before) query.set("before", before);
   return apiFetch<AuditPage>(`/audit?${query}`);
+}
+
+// ── Wash settings and branding (owner only) ────────────────────
+
+export type TenantSettingsInput = {
+  name: string;
+  address: string | null;
+  phone: string | null;
+  brandColor: string | null;
+};
+
+export type TenantSettings = TenantSettingsInput & { slug: string; logoVersion: string | null };
+
+export async function getTenantSettings(): Promise<TenantSettings> {
+  return apiFetch<TenantSettings>(`/tenant/settings`);
+}
+
+export async function saveTenantSettings(data: TenantSettingsInput): Promise<TenantSettings> {
+  return apiFetch<TenantSettings>(`/tenant/settings`, { method: "PUT", body: data });
+}
+
+export async function uploadTenantLogo(file: File): Promise<{ logoVersion: string }> {
+  return apiFetch<{ logoVersion: string }>(`/tenant/logo`, { method: "PUT", body: file });
+}
+
+export async function deleteTenantLogo(): Promise<void> {
+  return apiFetch<void>(`/tenant/logo`, { method: "DELETE" });
+}
+
+export async function getOpeningHours(): Promise<OpeningHoursDay[]> {
+  return apiFetch<OpeningHoursDay[]>(`/tenant/opening-hours`);
+}
+
+export async function saveOpeningHours(week: OpeningHoursDay[]): Promise<OpeningHoursDay[]> {
+  return apiFetch<OpeningHoursDay[]>(`/tenant/opening-hours`, { method: "PUT", body: week });
 }

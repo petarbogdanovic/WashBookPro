@@ -27,6 +27,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ComboboxInput } from "@/components/ui/combobox-input";
+import { VEHICLE_CATEGORY_CODES, vehicleCategoryLabel } from "@/lib/vehicle-category";
 
 type Service = {
   id: string;
@@ -41,19 +42,13 @@ type Service = {
 // const VEHICLE_CATEGORIES = ["Car", "SUV", "Van"];
 // const SERVICE_TYPES = ["Basic", "Deep"];
 
-const categoryLabel: Record<string, string> = {
-  Car: "Automobil",
-  SUV: "SUV",
-  Van: "Kombi",
-};
-
 const typeLabel: Record<string, string> = {
   Basic: "Obično pranje",
   Deep: "Dubinsko pranje",
 };
 
 // A value typed by hand has no translation and is shown as it is.
-const categoryName = (value: string) => categoryLabel[value] ?? (value || "Ostalo");
+const categoryName = (value: string) => vehicleCategoryLabel(value) || "Ostalo";
 const typeName = (value: string) => typeLabel[value] ?? (value || "Ostalo");
 
 const primary = "bg-[var(--wb-accent)] text-[var(--wb-on-accent)] hover:bg-[var(--wb-accent)]/90";
@@ -122,7 +117,7 @@ async function handleCreate() {
   const existingCategories = [...new Set(services.map((s) => s.vehicleCategory))];
   // The known codes are always offered: otherwise a Serbian name typed before the
   // first such service exists would be saved as a new value.
-  const categoryOptions = [...new Set([...Object.keys(categoryLabel), ...existingCategories])];
+  const categoryOptions = [...new Set([...VEHICLE_CATEGORY_CODES, ...existingCategories])];
   const typeOptions = [...new Set([...Object.keys(typeLabel), ...services.map((s) => s.serviceType)])];
 
   // Grupiši po kategoriji

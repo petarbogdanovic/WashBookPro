@@ -8,7 +8,14 @@ export interface TenantInfo {
     phone: string | null;
     openingTime: string | null;
     closingTime: string | null;
+    openingHours?: import("./opening-hours").OpeningHoursDay[];
+    brandColor?: string | null;
+    logoVersion?: string | null;
 }
+
+// The version in the query changes with the logo, so it can be cached for long.
+export const tenantLogoUrl = (slug: string, version: string) =>
+    `${API_URL}/tenants/by-slug/${encodeURIComponent(slug)}/logo?v=${encodeURIComponent(version)}`;
 
 export interface Service {
     id: string;

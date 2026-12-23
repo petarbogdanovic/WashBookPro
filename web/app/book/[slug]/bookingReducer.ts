@@ -12,6 +12,8 @@ export interface BookingState {
     category?: string;
     serviceId?: string;
     serviceName?: string;
+    // Of the picked service; `category` is only the filter chip, which may be unused.
+    serviceCategory?: string;
     serviceDurationMinutes?: number;
     servicePriceRsd?: number;
     date?: string;
@@ -39,7 +41,7 @@ export type BookingTextField = "customerName" | "customerPhone" | "customerEmail
 
 export type BookingAction =
     | { type: "SELECT_CATEGORY"; category: string }
-    | { type: "SELECT_SERVICE"; serviceId: string; serviceName: string; durationMinutes: number; priceRsd: number }
+    | { type: "SELECT_SERVICE"; serviceId: string; serviceName: string; serviceCategory: string; durationMinutes: number; priceRsd: number }
     | { type: "SELECT_DATE"; date: string }
     | { type: "SELECT_SLOT"; bayId: string; bayName: string; startsAt: string; endsAt: string }
     | { type: "SET_FIELD"; field: BookingTextField; value: string }
@@ -55,7 +57,8 @@ export function bookingReducer(state: BookingState, action: BookingAction): Book
         case "SELECT_CATEGORY": {
             // Switching to a different category invalidates whatever service
             // (and its downstream slot) was picked under the old category.
-            const changingCategory = state.category !== undefined && state.category !== action.category;
+            const picked = state.serviceCategory;
+            const changingCategory = picked !== undefined && picked !== action.category;
             return {
                 ...state,
                 category: action.category,
@@ -63,6 +66,7 @@ export function bookingReducer(state: BookingState, action: BookingAction): Book
                     ? {
                           serviceId: undefined,
                           serviceName: undefined,
+                          serviceCategory: undefined,
                           serviceDurationMinutes: undefined,
                           servicePriceRsd: undefined,
                           slot: undefined,
@@ -76,6 +80,7 @@ export function bookingReducer(state: BookingState, action: BookingAction): Book
                 ...state,
                 serviceId: action.serviceId,
                 serviceName: action.serviceName,
+                serviceCategory: action.serviceCategory,
                 serviceDurationMinutes: action.durationMinutes,
                 servicePriceRsd: action.priceRsd,
                 slot: undefined,

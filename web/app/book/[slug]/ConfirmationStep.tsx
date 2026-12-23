@@ -6,6 +6,8 @@ import { createReservation, ReservationConflictError, ReservationRateLimitError 
 import { formatDateSr, formatTimeSr } from "@/lib/date-format";
 import { BookingAction, BookingState } from "./bookingReducer";
 import { parseLocalDateString } from "./DateTimeStep";
+import { serviceLabel } from "./summary";
+import { saveBooking } from "./success/bookingStore";
 
 interface Props {
     slug: string;
@@ -41,20 +43,18 @@ export function ConfirmationStep({ slug, state, dispatch }: Props) {
                 notes: state.notes || undefined,
             });
 
-            // email is deliberately left out of the URL — it's PII that would
-            // otherwise sit in browser history, server logs, and the Referer header,
-            // and travel along if the customer forwards the link. The success page
-            // says a confirmation was sent, without repeating the address.
-            const params = new URLSearchParams({
+            // Only what the success page shows; the email is not kept, the page
+            // says a confirmation was sent without repeating the address.
+            saveBooking(slug, result.id, {
                 name: state.customerName ?? "",
                 service: state.serviceName ?? "",
                 startsAt: state.slot.startsAt,
                 endsAt: state.slot.endsAt,
-                price: String(state.servicePriceRsd ?? 0),
-                emailSent: result.emailSent ? "1" : "0",
+                price: state.servicePriceRsd ?? 0,
+                plate: state.plateNumber || undefined,
+                emailSent: result.emailSent,
             });
-            if (state.plateNumber) params.set("plate", state.plateNumber);
-            router.push(`/book/${slug}/success?${params.toString()}`);
+            router.push(`/book/${slug}/success?id=${encodeURIComponent(result.id)}`);
         } catch (err) {
             if (err instanceof ReservationConflictError) {
                 dispatch({ type: "SLOT_TAKEN" });
@@ -78,9 +78,7 @@ export function ConfirmationStep({ slug, state, dispatch }: Props) {
                 <div className="flex justify-between gap-4">
                     <dt className="text-[var(--wb-muted)] shrink-0">Usluga</dt>
                     <dd className="font-medium text-[var(--wb-fg)] text-right">
-                        <div>
-                            {state.category} · {state.serviceName}
-                        </div>
+                        <div>{serviceLabel(state)}</div>
                         {state.serviceDurationMinutes != null && state.servicePriceRsd != null && (
                             <div className="text-[var(--wb-muted)]">
                                 {state.serviceDurationMinutes} min · {state.servicePriceRsd} RSD
@@ -131,7 +129,7 @@ export function ConfirmationStep({ slug, state, dispatch }: Props) {
                 )}
             </dl>
 
-            {error && <p className="text-sm text-[var(--wb-error)]">{error}</p>}
+            {error && <p className="text-sm text-[var(--wb-danger)]">{error}</p>}
 
             <div className="flex items-center gap-3 pt-2">
                 <button

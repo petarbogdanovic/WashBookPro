@@ -13,6 +13,7 @@ import {
   type Wash,
 } from "@/lib/terminal-api";
 import { signOut } from "@/lib/auth";
+import { useTenant } from "@/lib/useTenant";
 import { belgradeDateString, formatDateSr, formatTimeSr } from "@/lib/date-format";
 import AddExtraPanel, { type AddTarget } from "./AddExtraPanel";
 import CalendarDialog from "./CalendarDialog";
@@ -44,6 +45,7 @@ const NOTICE_MS = 5_000;
 
 export default function TerminalView({ slug }: Props) {
   const router = useRouter();
+  const { tenant } = useTenant(slug);
   const { today, now, offline, date, items, washes, failed, reload, retry, goTo, step } = useTerminalDay();
   const [newReservationOpen, setNewReservationOpen] = useState(false);
   // The open wash entry; `reservation` is null for a car without one.
@@ -279,6 +281,8 @@ export default function TerminalView({ slug }: Props) {
   return (
     <div className="min-h-screen bg-[var(--wb-bg)] text-[var(--wb-fg)]">
       <TerminalHeader
+        slug={slug}
+        wash={tenant}
         date={date}
         today={today}
         onStep={step}

@@ -1,0 +1,411 @@
+import { expect, test, type Page, type Route } from "@playwright/test";
+import QRCode from "qrcode";
+import { ROLES, SLUG } from "./roles";
+
+// The public pages need no login. All but the last test fake the API.
+
+const API = "http://localhost:8080";
+const CORS = { "access-control-allow-origin": "http://localhost:3000" };
+const PHONE = { width: 390, height: 844 };
+const SIZES = [PHONE, { width: 1280, height: 800 }];
+// Wednesday, 11:00 in Belgrade.
+const NOW = "2026-12-23T11:00:00+01:00";
+const PAGE = `/book/${SLUG}`;
+const screens = () => `${test.info().project.outputDir}/screens`;
+
+const services = [
+  { id: "s1", name: "Automobil — obično pranje", vehicleCategory: "Car", serviceType: "Basic", durationMinutes: 30, priceRsd: 800 },
+  { id: "s2", name: "Kombi — obično pranje", vehicleCategory: "Van", serviceType: "Basic", durationMinutes: 60, priceRsd: 1400 },
+];
+
+const tenant = {
+  id: "t1",
+  name: "Autopraonica Perić",
+  slug: SLUG,
+  address: "Bulevar Nemanjića 25, Niš",
+  phone: "018/123-456",
+  openingTime: "08:00",
+  closingTime: "18:00",
+  // Closed on Sundays.
+  openingHours: [1, 2, 3, 4, 5, 6, 7].map((day) => ({
+    day,
+    opensAt: day === 7 ? null : "08:00",
+    closesAt: day === 7 ? null : "18:00",
+  })),
+  brandColor: "#FFE600" as string | null,
+  logoVersion: "v1" as string | null,
+};
+
+async function mockApi(page: Page, wash: Partial<typeof tenant> | "fail" = {}) {
+  const api = { sent: [] as Record<string, unknown>[], emailSent: true };
+  const logo = await QRCode.toBuffer("logo", { width: 96, margin: 1 });
+
+  await page.route(`${API}/**`, (route: Route) => {
+    const request = route.request();
+    if (request.method() === "OPTIONS") return route.fallback();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown, status = 200) => route.fulfill({ status, json: body as object, headers: CORS });
+
+    if (path.endsWith("/logo")) return route.fulfill({ body: logo, contentType: "image/png", headers: CORS });
+    if (path === `/tenants/by-slug/${SLUG}`) {
+      return wash === "fail" ? json({}, 500) : json({ ...tenant, ...wash });
+    }
+    if (path === "/services") return json(services);
+    if (path === "/availability") {
+      const date = new URL(request.url()).searchParams.get("date");
+      return json([
+        { startsAt: `${date}T09:00:00+01:00`, endsAt: `${date}T10:00:00+01:00`, bayId: "b1", bayName: "Boks 1" },
+      ]);
+    }
+    if (path === "/reservations") {
+      api.sent.push(request.postDataJSON());
+      return json({ id: "r1", status: 1, emailSent: api.emailSent }, 201);
+    }
+    return json({}, 404);
+  });
+  return api;
+}
+
+async function open(page: Page, size = PHONE) {
+  await page.clock.setFixedTime(NOW);
+  await page.setViewportSize(size);
+  await page.goto(PAGE);
+  await expect(page.getByRole("button", { name: /Kombi — obično pranje/ })).toBeVisible();
+}
+
+// Both layouts are mounted; only one is shown.
+const visible = (page: Page, selector: string) => page.locator(selector).filter({ visible: true });
+const dayCell = (page: Page, date: string) => visible(page, `[data-day="${date}"] button`);
+const field = (page: Page, label: string) =>
+  visible(page, `label:has-text("${label}") + input, label:has-text("${label}") + textarea`);
+const times = (page: Page) => page.getByRole("button", { name: /^\d{2}:\d{2}$/ });
+
+async function fillCustomer(page: Page, name: string, email: string) {
+  await field(page, "Ime i prezime").fill(name);
+  await field(page, "Telefon").fill("+381601234567");
+  await field(page, "Email").fill(email);
+}
+
+test("the header shows the wash, with map, phone and hours", async ({ page }) => {
+  await mockApi(page);
+  await open(page);
+  const header = page.locator("header");
+
+  await expect(header.getByRole("heading", { level: 1 })).toHaveText("Autopraonica Perić");
+  await expect(header.getByRole("img", { name: "Logo: Autopraonica Perić" })).toHaveAttribute(
+    "src",
+    `${API}/tenants/by-slug/${SLUG}/logo?v=v1`,
+  );
+  const map = header.getByRole("link", { name: "Otvori mapu" });
+  await expect(map).toHaveAttribute(
+    "href",
+    `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent("Autopraonica Perić, Bulevar Nemanjića 25, Niš")}`,
+  );
+  await expect(map).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(header.getByRole("link", { name: "018/123-456" })).toHaveAttribute("href", "tel:018123456");
+  await expect(header).toContainText("Za otkazivanje termina pozovite perionicu.");
+
+  // The brand color fills only the band, with text that can be read on it.
+  const band = header.getByTestId("brand-band");
+  await expect(band).toHaveCSS("background-color", "rgb(255, 230, 0)");
+  await expect(band).toHaveCSS("color", "rgb(10, 14, 39)");
+  await expect(map).toHaveCSS("color", "rgb(37, 99, 235)");
+
+  await expect(header.getByRole("term")).toHaveCount(0);
+  await header.getByRole("button", { name: "Danas 08:00–18:00" }).click();
+  await expect(header.getByRole("term")).toHaveCount(7);
+  await expect(header.getByRole("definition").last()).toHaveText("Zatvoreno");
+  await header.getByRole("button", { name: "Danas 08:00–18:00" }).click();
+
+  // The first step starts on the first screen of a phone.
+  const step = (await page.getByRole("heading", { name: "Izaberi kategoriju" }).boundingBox())!;
+  const chip = (await page.getByRole("button", { name: "Kombi", exact: true }).boundingBox())!;
+  expect(step.y).toBeLessThan(PHONE.height / 2);
+  expect(chip.y + chip.height).toBeLessThan(PHONE.height);
+});
+
+test("a dark brand color gets white text, and without a logo the initials stand in", async ({ page }) => {
+  await mockApi(page, { brandColor: "#14532D", logoVersion: null });
+  await open(page);
+  const band = page.getByTestId("brand-band");
+
+  await expect(band).toHaveCSS("color", "rgb(255, 255, 255)");
+  await expect(band.getByRole("img")).toHaveCount(0);
+  await expect(band).toContainText("AP");
+});
+
+test("a closed day is said and cannot be picked", async ({ page }) => {
+  await mockApi(page);
+  await page.clock.setFixedTime("2026-12-27T11:00:00+01:00"); // Sunday
+  await page.setViewportSize(PHONE);
+  await page.goto(PAGE);
+  await expect(page.getByRole("button", { name: "Danas zatvoreno" })).toBeVisible();
+
+  await page.getByRole("button", { name: /Kombi — obično pranje/ }).click();
+  await expect(dayCell(page, "2026-12-27")).toBeDisabled();
+  await expect(dayCell(page, "2026-12-28")).toBeEnabled();
+});
+
+test("booking works when the wash's header cannot be loaded", async ({ page }) => {
+  await mockApi(page, "fail");
+  await open(page);
+
+  await expect(page.locator("header")).toHaveCount(0);
+  await page.getByRole("button", { name: /Kombi — obično pranje/ }).click();
+  await dayCell(page, "2026-12-27").click();
+  await expect(times(page)).toHaveCount(1);
+});
+
+test("categories are in Serbian and the overview never says undefined", async ({ page }) => {
+  await mockApi(page);
+  await open(page, SIZES[1]);
+  const overview = page.getByRole("complementary");
+
+  await expect(page.getByRole("button", { name: "Automobil", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Car|Van)$/ })).toHaveCount(0);
+
+  // A service picked straight from the list, without a category chip.
+  await page.getByRole("button", { name: /Kombi — obično pranje/ }).click();
+  await expect(overview).toContainText("Kombi · Kombi — obično pranje");
+  await expect(overview).not.toContainText("undefined");
+  await dayCell(page, "2026-12-28").click();
+  await times(page).click();
+  await fillCustomer(page, "Marko Marković", "marko@example.com");
+  await page.getByRole("button", { name: "Dalje" }).click();
+  await expect(page.getByRole("definition").filter({ hasText: "Kombi · Kombi — obično pranje" }).first()).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("undefined");
+
+  // Another category drops the service picked from the first one.
+  await overview.getByRole("button", { name: "Promeni" }).first().click();
+  await page.getByRole("button", { name: "Automobil", exact: true }).click();
+  await expect(overview).not.toContainText("Kombi — obično pranje");
+});
+
+test("a booking ends with how to cancel it, and the data notice is one tap away", async ({ page, context }) => {
+  const api = await mockApi(page);
+  await open(page);
+  await page.getByRole("button", { name: /Kombi — obično pranje/ }).click();
+  await dayCell(page, "2026-12-28").click();
+  await times(page).click();
+  await fillCustomer(page, "Marko Marković", "marko@example.com");
+
+  const notice = page.getByRole("link", { name: "Obaveštenje o podacima o ličnosti" });
+  await expect(notice).toHaveAttribute("href", `${PAGE}/privatnost`);
+  await expect(notice).toHaveAttribute("target", "_blank");
+  for (const size of SIZES) {
+    await page.setViewportSize(size);
+    await page.screenshot({ path: `${screens()}/booking-form-${size.width}x${size.height}.png`, fullPage: true });
+  }
+  await page.setViewportSize(PHONE);
+
+  await page.getByRole("button", { name: "Dalje" }).click();
+  await page.getByRole("button", { name: "Potvrdi rezervaciju" }).click();
+  // Only an id in the address: nothing personal, nothing that can be forged.
+  await expect(page).toHaveURL(`http://localhost:3000${PAGE}/success?id=r1`);
+  await expect(page.getByText("Pozdrav, Marko Marković!")).toBeVisible();
+  await expect(page.getByText("Ako ne možete da dođete, otkažite termin pozivom na")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Pozdrav, Marko Marković!")).toBeVisible();
+  await expect(page.getByText("1.400 RSD")).toBeVisible();
+  await expect(page.getByRole("link", { name: "018/123-456" }).first()).toHaveAttribute("href", "tel:018123456");
+  await expect(page.locator("header")).toContainText("Autopraonica Perić");
+  expect(api.sent).toHaveLength(1);
+  for (const size of SIZES) {
+    await page.setViewportSize(size);
+    await page.screenshot({ path: `${screens()}/booking-success-${size.width}x${size.height}.png`, fullPage: true });
+  }
+  expect(context.pages()).toHaveLength(1);
+});
+
+test("a made-up success link confirms nothing", async ({ page }) => {
+  await mockApi(page);
+  await page.setViewportSize(PHONE);
+  for (const query of ["?name=Pera&service=Pranje&startsAt=2027-01-05T09:00:00Z&price=1&emailSent=1", "?id=r1", ""]) {
+    await page.goto(`${PAGE}/success${query}`);
+    await expect(page.getByText("Podaci o rezervaciji nisu dostupni na ovom uređaju.")).toBeVisible();
+    await expect(page.getByText("U suprotnom pozovite perionicu.")).toBeVisible();
+    await expect(page.locator("header")).toContainText("Autopraonica Perić");
+    await expect(page.locator("body")).not.toContainText(/Pera|primljena|rezervisan/);
+  }
+  await page.screenshot({ path: `${screens()}/booking-success-unknown-390x844.png`, fullPage: true });
+});
+
+test("with storage blocked the booking is still shown right after booking", async ({ page }) => {
+  const api = await mockApi(page);
+  api.emailSent = false;
+  await page.addInitScript(() => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this === window.sessionStorage) throw new DOMException("full", "QuotaExceededError");
+      setItem.call(this, key, value);
+    };
+  });
+  await open(page);
+  await page.getByRole("button", { name: /Kombi — obično pranje/ }).click();
+  await dayCell(page, "2026-12-28").click();
+  await times(page).click();
+  await fillCustomer(page, "Marko Marković", "marko@example.com");
+  await page.getByRole("button", { name: "Dalje" }).click();
+  await page.getByRole("button", { name: "Potvrdi rezervaciju" }).click();
+
+  await expect(page.getByText("Pozdrav, Marko Marković!")).toBeVisible();
+  await expect(page.getByText("Napravite snimak ekrana ili dodajte termin u kalendar.")).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("sačuvajte ovu stranicu");
+
+  // A reload drops the copy in memory.
+  await page.reload();
+  await expect(page.getByText("Podaci o rezervaciji nisu dostupni na ovom uređaju.")).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("stiže");
+});
+
+test("the calendar file waits for the address of the wash", async ({ page }) => {
+  await mockApi(page);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`${API}/tenants/by-slug/${SLUG}`, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.addInitScript(
+    (key) =>
+      sessionStorage.setItem(
+        key,
+        JSON.stringify({ name: "Marko", service: "Pranje", startsAt: "2026-12-28T08:00:00Z", endsAt: "2026-12-28T09:00:00Z", price: 800, emailSent: true }),
+      ),
+    `washbook_booking_${SLUG}_r9`,
+  );
+  await page.goto(`${PAGE}/success?id=r9`);
+  const calendar = page.getByRole("button", { name: "Dodaj u kalendar" });
+
+  await expect(calendar).toBeDisabled();
+  release();
+  await expect(calendar).toBeEnabled();
+});
+
+test("the data notice names the wash and what is kept", async ({ page }) => {
+  await mockApi(page);
+  for (const size of SIZES) {
+    await page.setViewportSize(size);
+    await page.goto(`${PAGE}/privatnost`);
+    const main = page.getByRole("main");
+    await expect(main.getByText("Autopraonica Perić", { exact: true })).toBeVisible();
+    await expect(main).not.toContainText("Perionica Autopraonica");
+    await expect(main).toContainText("Adresa: Bulevar Nemanjića 25, Niš");
+    await expect(main).toContainText("registarska tablica i napomena");
+    await expect(main).toContainText("WashBook, kao obrađivač");
+    await expect(main).toContainText("Pozovite perionicu na 018/123-456.");
+    await expect(main).not.toContainText(/nacrt/i);
+    await page.screenshot({ path: `${screens()}/booking-privacy-${size.width}x${size.height}.png`, fullPage: true });
+  }
+});
+
+test("the data notice says when it cannot be loaded", async ({ page }) => {
+  await mockApi(page, "fail");
+  await page.goto(`${PAGE}/privatnost`);
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText(
+    "Greška pri učitavanju obaveštenja. Pokušajte ponovo.",
+  );
+  await expect(page.getByRole("button", { name: "Pokušaj ponovo" })).toBeVisible();
+});
+
+for (const size of SIZES) {
+  test(`the first step fits: ${size.width}x${size.height}`, async ({ page }) => {
+    await mockApi(page, { brandColor: "#14532D" });
+    await open(page, size);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
+    await page.screenshot({ path: `${screens()}/booking-first-${size.width}x${size.height}.png`, fullPage: true });
+  });
+}
+
+test("the terminal shows the wash with a stripe, and nothing else moves", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: ROLES.owner.state });
+  const page = await context.newPage();
+  let branding: "none" | "fail" = "fail";
+  const logo = await QRCode.toBuffer("logo", { width: 96, margin: 1 });
+  // Everything is faked, so the saved login is not used up.
+  await page.route(`${API}/**`, (route) => {
+    if (route.request().method() === "OPTIONS") return route.fallback();
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/logo")) return route.fulfill({ body: logo, contentType: "image/png", headers: CORS });
+    if (path.startsWith("/tenants/by-slug/")) {
+      return branding === "fail"
+        ? route.fulfill({ status: 500, headers: CORS })
+        : route.fulfill({ json: tenant, headers: CORS });
+    }
+    return route.fulfill({ json: [], headers: CORS });
+  });
+  const header = page.locator("header");
+  const boxes = async () => {
+    await expect(page.getByRole("button", { name: "+ Novo pranje" })).toBeVisible();
+    return Promise.all(
+      ["Odjavi se", "Zakaži termin", "+ Novo pranje", "Prethodni dan", "Sledeći dan"].map((name) =>
+        header.getByRole("button", { name }).boundingBox(),
+      ),
+    );
+  };
+
+  for (const size of [{ width: 1280, height: 800 }, { width: 800, height: 1280 }]) {
+    await page.setViewportSize(size);
+    branding = "fail";
+    await page.goto(`/terminal/${SLUG}`);
+    await expect(header.getByRole("heading")).toHaveText("Terminal");
+    const before = await boxes();
+    const height = (await header.boundingBox())!.height;
+
+    branding = "none";
+    await page.reload();
+    await expect(header.getByRole("heading")).toHaveText("Autopraonica Perić");
+    await expect(header.getByRole("img", { name: "Logo: Autopraonica Perić" })).toBeVisible();
+    await expect(header).toHaveCSS("box-shadow", /rgb\(255, 230, 0\).*inset/);
+    expect(await boxes()).toEqual(before);
+    expect((await header.boundingBox())!.height).toBe(height);
+    await page.screenshot({ path: `${screens()}/booking-terminal-header-${size.width}x${size.height}.png` });
+  }
+  await context.close();
+});
+
+// The one real booking of the suite: the backend allows 6 per 15 minutes per IP.
+test("real booking, from opening the page to the confirmation, then cancelled", async ({ page, browser }) => {
+  // Checked first, so that nothing is booked that cannot be cancelled afterwards.
+  const staff = await browser.newContext({ storageState: ROLES.owner.state });
+  const dashboard = await staff.newPage();
+  const loaded = dashboard.waitForResponse((r) => r.url().includes("/reservations?date=") && r.ok());
+  await dashboard.goto("/dashboard/reservations");
+  await loaded;
+  await staff.storageState({ path: ROLES.owner.state });
+  const token = await dashboard.evaluate(() => localStorage.getItem("washbook_access_token"));
+
+  await page.setViewportSize(PHONE);
+  await page.goto(PAGE);
+  await expect(page.locator("header").getByRole("heading", { level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: /Kombi — obično pranje/ }).click();
+
+  // Three weeks ahead, so it does not collide with what others book for today.
+  const date = new Date(Date.now() + 21 * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Europe/Belgrade" });
+  const month = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Belgrade" }).slice(0, 7);
+  if (!date.startsWith(month)) await page.getByRole("button", { name: /next month/i }).click();
+  await dayCell(page, date).click();
+  await times(page).last().click();
+  await fillCustomer(page, "E2E Test Booking", "e2e@example.com");
+  await field(page, "Napomena").fill("automatski test, otkazuje se sam");
+  await page.getByRole("button", { name: "Dalje" }).click();
+
+  const answer = page.waitForResponse((r) => r.url() === `${API}/reservations` && r.request().method() === "POST");
+  await page.getByRole("button", { name: "Potvrdi rezervaciju" }).click();
+  const response = await answer;
+  expect(response.status()).toBe(201);
+  const { id } = await response.json();
+
+  try {
+    await expect(page).toHaveURL(/\/success\?/);
+    await expect(page.getByText("Vaša rezervacija je primljena. Termin je rezervisan za vas.")).toBeVisible();
+    await expect(page.getByText("Ako ne možete da dođete")).toBeVisible();
+    await page.screenshot({ path: `${screens()}/booking-real-success-390x844.png`, fullPage: true });
+  } finally {
+    const cancelled = await staff.request.delete(`${API}/reservations/${id}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(cancelled.status()).toBe(204);
+    await staff.close();
+  }
+});

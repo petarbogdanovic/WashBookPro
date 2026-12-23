@@ -466,7 +466,7 @@ prvobitnog plana, na Petrov zahtev).
 | 5a | Zakazivanje na terminalu nudi samo slobodne termine (Petar, 2026-12-23: nudilo je i zauzete); dugme „Zakaži termin“; poruke na srpskom. | frontend-dev | `playwright test phone-booking terminal-day` | ✅ |
 | 5b | Svetla i tamna tema u dashboardu (sunce i mesec, kao na terminalu); boje svih ekrana dashboarda prelaze na `--wb-*` tokene. | frontend-dev | `playwright test dashboard-theme owner-day workers` | ✅ |
 | 6 | Podešavanja perionice, API: naziv, logo, boja, adresa, telefon, mapa. | backend-dev | `dotnet test --filter "FullyQualifiedName~TenantSettings"` | |
-| 7 | Podešavanja i QR kod u dashboardu; javna stranica i terminal sa podacima perionice; „undefined“ i „Car/Van“. | frontend-dev | `playwright test settings booking` | |
+| 7 | Podešavanja i QR kod u dashboardu; javna stranica i terminal sa podacima perionice; „undefined“ i „Car/Van“. | frontend-dev | `playwright test settings booking` | ✅ |
 | 8 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | |
 
 **Status po gate-ovima (A3):**
@@ -506,6 +506,17 @@ prvobitnog plana, na Petrov zahtev).
   - Reviewer: tri važna nalaza (zastareli zbirovi, zaglavljeno učitavanje, gubitak unosa pri kasnom
     odgovoru); `design-reviewer`: četiri važne primedbe. Ispravljeno, zatim oba `ODOBRENO`.
   - Prihvaćeno: prelazak na drugi dan strelicama odbacuje nesačuvan unos kase bez pitanja.
+- **Gate 7 ✅ (2026-12-23):** stranica „Podešavanja“ (podaci, logo, boja, radno vreme), QR kod za štampu
+  i link; javna stranica sa zaglavljem perionice, radnim vremenom, mapom i obaveštenjem o podacima;
+  naziv i logo na terminalu. Rešeni „undefined“ (kategorija nije pratila uslugu) i „Car/Van“.
+  Podaci o rezervaciji više nisu u adresi stranice potvrde.
+  - Hook: `PASS` (`tsc`). Playwright `settings booking dashboard-theme session`: 64/64, uz jednu pravu
+    rezervaciju. Podešavanja i logo su provereni sa lažnim odgovorima, a sa pravim API-jem posle Gate 6.
+  - Reviewer: u tri kruga dva važna i pet sitnih nalaza; `design-reviewer`: tri sitne primedbe.
+    Ispravljeno, zatim oba `ODOBRENO`.
+  - Prihvaćeno: dugme ili gest „nazad“ u browseru odbacuje nesačuvana podešavanja bez pitanja, jer
+    Next 16 nema način da se to uhvati. Linkovi, osvežavanje, zatvaranje i odjava pitaju.
+  - Tekst obaveštenja o podacima (`privatnost/privacyText.ts`) čeka pravnu proveru.
 - **Gate 4 ✅ (2026-12-23):** dnevni presek (`GET /reports/daily`), kasa (`PUT /reports/daily/{date}/cash`)
   i istorija promena (`GET /audit`), samo za vlasnika. Izveštaj se čita iz jednog trenutka baze.
   Statistika prihod i broj završenih uzima iz `Wash`. Slanje mejla ima rok od 8 sekundi.

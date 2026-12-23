@@ -1,6 +1,7 @@
 "use client";
 
 import { Service } from "@/lib/booking-api";
+import { vehicleCategoryLabel } from "@/lib/vehicle-category";
 import { BookingAction, BookingState } from "./bookingReducer";
 
 interface Props {
@@ -29,7 +30,7 @@ export function CategoryStep({ services, loading, error, state, dispatch }: Prop
 
             {loading && <p className="text-sm text-[var(--wb-muted)]">Učitavanje usluga…</p>}
             {error && (
-                <p className="text-sm text-[var(--wb-error)]">Greška pri učitavanju usluga. Pokušajte ponovo.</p>
+                <p className="text-sm text-[var(--wb-danger)]">Greška pri učitavanju usluga. Pokušajte ponovo.</p>
             )}
 
             {!loading && !error && (
@@ -50,7 +51,7 @@ export function CategoryStep({ services, loading, error, state, dispatch }: Prop
                                                 : "bg-white text-[var(--wb-fg)] border-[var(--wb-border)] hover:border-[var(--wb-accent)]/40",
                                         ].join(" ")}
                                     >
-                                        {cat}
+                                        {vehicleCategoryLabel(cat)}
                                     </button>
                                 );
                             })}
@@ -72,6 +73,7 @@ export function CategoryStep({ services, loading, error, state, dispatch }: Prop
                                             type: "SELECT_SERVICE",
                                             serviceId: service.id,
                                             serviceName: service.name,
+                                            serviceCategory: service.vehicleCategory,
                                             durationMinutes: service.durationMinutes,
                                             priceRsd: service.priceRsd,
                                         })

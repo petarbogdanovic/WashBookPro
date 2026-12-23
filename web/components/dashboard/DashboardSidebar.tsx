@@ -11,12 +11,14 @@ import {
   LayoutDashboard,
   LogOut,
   Moon,
+  Settings,
   Sun,
   Users,
   WashingMachine,
   Wrench,
 } from "lucide-react";
 import { useStoredTheme } from "@/lib/theme";
+import { confirmLeave } from "@/lib/unsaved";
 import { DASHBOARD_THEME, themeToggleLabel } from "@/lib/theme-config";
 
 const navItems = [
@@ -55,6 +57,7 @@ const navItems = [
     href: "/dashboard/audit",
     icon: History,
   },
+  { label: "Podešavanja", href: "/dashboard/settings", icon: Settings },
 ];
 
 // On a phone the items are a compact grid with the icon above the label, so the
@@ -78,6 +81,7 @@ export function DashboardSidebar() {
   }, [router]);
 
   async function handleLogout() {
+    if (!confirmLeave()) return;
     await signOut();
     router.push("/login");
   }

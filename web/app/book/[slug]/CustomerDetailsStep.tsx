@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { BookingAction, BookingState } from "./bookingReducer";
 
 interface Props {
+    slug: string;
     state: BookingState;
     dispatch: (action: BookingAction) => void;
 }
@@ -14,7 +16,7 @@ const labelClass = "block text-sm font-medium text-[var(--wb-fg)] mb-1.5";
 // Gate D3: real step 3. Plain controlled inputs dispatching SET_FIELD — no local
 // form state, the reducer is the single source of truth (same as D1/D2). No hard
 // validation here: D3 stays non-blocking per the gate spec, D4 owns submit validation.
-export function CustomerDetailsStep({ state, dispatch }: Props) {
+export function CustomerDetailsStep({ slug, state, dispatch }: Props) {
     const setField = (field: "customerName" | "customerPhone" | "customerEmail" | "notes" | "plateNumber", value: string) =>
         dispatch({ type: "SET_FIELD", field, value });
 
@@ -83,6 +85,18 @@ export function CustomerDetailsStep({ state, dispatch }: Props) {
                     />
                 </div>
             </div>
+
+            {/* A new tab, so what was typed here is not lost. */}
+            <p className="text-sm text-[var(--wb-muted)]">
+                Vaše podatke koristi perionica za ovu rezervaciju.{" "}
+                <Link
+                    href={`/book/${slug}/privatnost`}
+                    target="_blank"
+                    className="font-medium text-[var(--wb-accent)] underline"
+                >
+                    Obaveštenje o podacima o ličnosti
+                </Link>
+            </p>
 
             <div className="flex items-center gap-3 pt-2">
                 <button

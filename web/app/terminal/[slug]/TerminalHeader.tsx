@@ -1,10 +1,16 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, Moon, Sun } from "lucide-react";
+import { BrandLogo } from "@/components/brand/BrandLogo";
+import { tenantLogoUrl, type TenantInfo } from "@/lib/booking-api";
+import { brandColorOrNull } from "@/lib/brand";
 import { belgradeNoon, formatDateSr } from "@/lib/date-format";
 import { useTerminalTheme } from "./theme";
 
 interface Props {
+  slug: string;
+  // Null until loaded, and when that failed.
+  wash: TenantInfo | null;
   date: string | null;
   today: string | null;
   onStep: (days: number) => void;
@@ -18,14 +24,31 @@ interface Props {
 const button =
   "flex h-14 min-w-14 items-center justify-center rounded-xl border border-[var(--wb-border-strong)] bg-[var(--wb-surface)] text-lg font-semibold";
 
-export default function TerminalHeader({ date, today, onStep, onToday, onOpenCalendar, onNewWash, onNewReservation, onLogout }: Props) {
+export default function TerminalHeader({ slug, wash, date, today, onStep, onToday, onOpenCalendar, onNewWash, onNewReservation, onLogout }: Props) {
   const { theme, toggleTheme } = useTerminalTheme();
   const isToday = date === today;
   const isPast = !date || !today || date < today;
+  const color = brandColorOrNull(wash?.brandColor);
 
   return (
-    <header className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-[var(--wb-border)] bg-[var(--wb-surface)] px-6 py-4">
-      <h1 className="order-1 text-2xl font-bold tracking-tight">Terminal</h1>
+    // The color is a shadow, so it takes no room and nothing moves.
+    <header
+      style={color ? { boxShadow: `inset 0 4px 0 ${color}` } : undefined}
+      className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-[var(--wb-border)] bg-[var(--wb-surface)] px-6 py-4"
+    >
+      {/* About the width of the word it replaces, growing only into free space. */}
+      <div className="order-1 flex min-w-0 grow basis-26 items-center gap-2">
+        {wash?.logoVersion && (
+          <BrandLogo src={tenantLogoUrl(slug, wash.logoVersion)} name={wash.name} className="size-10" />
+        )}
+        {wash ? (
+          <h1 title={wash.name} className="line-clamp-2 min-w-0 text-sm leading-tight font-bold break-words">
+            {wash.name}
+          </h1>
+        ) : (
+          <h1 className="text-2xl font-bold tracking-tight">Terminal</h1>
+        )}
+      </div>
 
       {/* Second row on narrow screens. "Odjavi se" is the farthest from the arrows. */}
       <div className="order-3 flex w-full items-center gap-3 min-[1220px]:order-2 min-[1220px]:ml-auto min-[1220px]:w-auto">

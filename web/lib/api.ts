@@ -41,14 +41,16 @@ export async function apiFetch<T>(
 ): Promise<T> {
   const { method = "GET", body, token, signal, keepalive } = options;
 
+  // A file is sent as it is, under its own type; anything else as JSON.
+  const file = body instanceof Blob ? body : null;
   const send = (authToken: string | null) =>
     fetch(`${API_URL}${path}`, {
       method,
       headers: {
-        "Content-Type": "application/json",
+        "Content-Type": file ? file.type : "application/json",
         ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: file ?? (body ? JSON.stringify(body) : undefined),
       signal,
       keepalive,
     });
