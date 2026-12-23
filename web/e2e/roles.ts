@@ -6,7 +6,7 @@ export const ROLES = {
     email: "owner@devwash.local",
     password: "Owner123!",
     state: "e2e/.auth/owner.json",
-    home: /\/dashboard\/reservations/,
+    home: /\/dashboard\/day/,
   },
   worker: {
     email: "worker@devwash.local",

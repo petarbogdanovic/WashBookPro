@@ -1,12 +1,13 @@
 import { ReservationItem } from "@/lib/dashboard-api";
 import { formatTimeSr } from "@/lib/date-format";
 
-const STATUS_LABELS: Record<number, string> = {
+export const STATUS_LABELS: Record<number, string> = {
   0: "Na čekanju",
   1: "Potvrđena",
   2: "U toku",
   3: "Završena",
   4: "Otkazana",
+  5: "Nije došao",
 };
 
 const STATUS_COLORS: Record<number, string> = {
@@ -15,6 +16,7 @@ const STATUS_COLORS: Record<number, string> = {
   2: "bg-purple-100 text-purple-700",
   3: "bg-green-100 text-green-700",
   4: "bg-gray-100 text-gray-500",
+  5: "bg-[var(--wb-warning)]/10 text-[var(--wb-warning)]",
 };
 
 type Props = { reservations: ReservationItem[] };

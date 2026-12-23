@@ -26,7 +26,7 @@ function LoginForm() {
       // router.push(from);
       const role = getRole(); 
         if (role === "Owner") {
-          router.push("/dashboard/reservations");
+          router.push("/dashboard/day");
         } else if (role === "Worker") {
           const slug = getTenantSlug();
           router.push(`/terminal/${slug}`);

@@ -453,7 +453,8 @@ Polazno stanje: 487 backend testova, 126 Playwright testova. Svaki gate prolazi 
 `reviewer`, a gate-ovi sa ekranima i kroz `design-reviewer`.
 
 **Petrove odluke (2026-12-23):** logo perionice se čuva u PostgreSQL bazi, do 200 KB po perionici.
-MinIO se uvodi kad bude više slika.
+MinIO se uvodi kad bude više slika. Dashboard dobija izbor teme kao terminal (Gate 5b, van
+prvobitnog plana, na Petrov zahtev).
 
 | Gate | Zadatak | Agent | Gate komanda | Stanje |
 |---|---|---|---|---|
@@ -461,7 +462,9 @@ MinIO se uvodi kad bude više slika.
 | 2 | Isto na terminalu: usluga samo za čitanje, „+ Dodaj uslugu“, upozorenje na sledeću rezervaciju. | frontend-dev | `playwright test wash-extra wash-start wash-finish` | ✅ |
 | 3 | Radno vreme po danima i neradni dan; pranje u toku zauzima boks za online termine; B5, S4. | backend-dev | `dotnet test --filter "FullyQualifiedName~Availability\|FullyQualifiedName~OpeningHours"` | |
 | 4 | Dnevni presek iz `Wash`, stanje kase i POS zbir, pregled audit loga, API. | backend-dev | `dotnet test --filter "FullyQualifiedName~DailyReport\|FullyQualifiedName~CashCount"` | |
-| 5 | Dashboard: pregled dana, kasa i razlike, audit log, storno (vlasnik), nalaz B. | frontend-dev | `playwright test owner-day` | |
+| 5 | Dashboard: pregled dana, kasa i razlike, audit log, storno (vlasnik), nalaz B. | frontend-dev | `playwright test owner-day` | ✅, sa pravim API-jem proveriti u Gate 4 |
+| 5a | Zakazivanje na terminalu nudi samo slobodne termine (Petar, 2026-12-23: nudilo je i zauzete); dugme „Zakaži termin“; poruke na srpskom. | frontend-dev | `playwright test phone-booking terminal-day` | |
+| 5b | Svetla i tamna tema u dashboardu (sunce i mesec, kao na terminalu); boje svih ekrana dashboarda prelaze na `--wb-*` tokene. | frontend-dev | `playwright test dashboard-theme owner-day workers` | |
 | 6 | Podešavanja perionice, API: naziv, logo, boja, adresa, telefon, mapa. | backend-dev | `dotnet test --filter "FullyQualifiedName~TenantSettings"` | |
 | 7 | Podešavanja i QR kod u dashboardu; javna stranica i terminal sa podacima perionice; „undefined“ i „Car/Van“. | frontend-dev | `playwright test settings booking` | |
 | 8 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | |
@@ -484,6 +487,15 @@ MinIO se uvodi kad bude više slika.
   - Reviewer: dva važna nalaza (iznos sačuvane naplate se menjao sam) i pet sitnih, ispravljeno u tri
     kruga, zatim `ODOBRENO`. `design-reviewer`: jedna sitna primedba, ispravljena.
   - Napomena: polje za razlog se otvara na tačan tekst „Unesite razlog niže cene.“ iz API-ja.
+- **Gate 5 ✅ (2026-12-23):** „Pregled dana“ je početna strana vlasnika: zbir, ishod kase i kartica, unos
+  kase, „Obratite pažnju“, po radnicima i uslugama, pranja sa ispravkom i stornom. „Istorija promena“
+  prikazuje audit log rečenicama. Rešeni nalazi B i C, status „Nije došao“ ima naziv i boju.
+  - Hook: `PASS` (`tsc`). Playwright `owner-day` 26/26 i `workers`, sve sa lažnim API-jem. Dok Gate 4 nije
+    gotov, stranica sa pravim API-jem prikazuje grešku.
+  - Izmenjen postojeći test: početna strana vlasnika u `e2e/roles.ts`.
+  - Reviewer: tri važna nalaza (zastareli zbirovi, zaglavljeno učitavanje, gubitak unosa pri kasnom
+    odgovoru); `design-reviewer`: četiri važne primedbe. Ispravljeno, zatim oba `ODOBRENO`.
+  - Prihvaćeno: prelazak na drugi dan strelicama odbacuje nesačuvan unos kase bez pitanja.
 
 ## Predlozi zadataka za naredne sprintove
 

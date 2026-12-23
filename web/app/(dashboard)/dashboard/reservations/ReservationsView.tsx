@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getDashboardReservations, ReservationItem } from "@/lib/dashboard-api";
+import { LoadError } from "@/components/dashboard/LoadError";
+import { BayItem, getDashboardBays, getDashboardReservations, ReservationItem } from "@/lib/dashboard-api";
 import { belgradeDateString, formatDateSr, shiftBelgradeDate } from "@/lib/date-format";
 import { ReservationTable } from "./ReservationTable";
 import { ReservationCalendar } from "./ReservationCalendar";
@@ -9,15 +10,25 @@ import { ReservationCalendar } from "./ReservationCalendar";
 export function ReservationsView() {
   const [tab, setTab] = useState<"list" | "calendar">("list");
   const [date, setDate] = useState<Date>(new Date());
-  const [reservations, setReservations] = useState<ReservationItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
+  // Keyed by the question asked, so neither a failure nor a late answer for
+  // another day ever shows as this day.
+  const [answer, setAnswer] = useState<{ key: string; data: { reservations: ReservationItem[]; bays: BayItem[] } | null }>();
+  const day = belgradeDateString(date);
+  const key = `${day}|${attempt}`;
 
   useEffect(() => {
-    setLoading(true);
-    getDashboardReservations(belgradeDateString(date))
-      .then(setReservations)
-      .finally(() => setLoading(false));
-  }, [date]);
+    let ignore = false;
+    Promise.all([getDashboardReservations(day), getDashboardBays()]).then(
+      ([reservations, bays]) => !ignore && setAnswer({ key, data: { reservations, bays } }),
+      () => !ignore && setAnswer({ key, data: null }),
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [day, key]);
+
+  const current = answer?.key === key ? answer : null;
 
   function prevDay() {
     setDate((d) => shiftBelgradeDate(d, -1));
@@ -86,12 +97,14 @@ export function ReservationsView() {
       </div>
 
       {/* Content */}
-      {loading ? (
+      {!current ? (
         <div className="text-sm text-gray-400">Učitavanje...</div>
+      ) : !current.data ? (
+        <LoadError message="Greška pri učitavanju rezervacija. Pokušajte ponovo." onRetry={() => setAttempt((n) => n + 1)} />
       ) : tab === "list" ? (
-        <ReservationTable reservations={reservations} />
+        <ReservationTable reservations={current.data.reservations} />
       ) : (
-        <ReservationCalendar reservations={reservations} date={date} />
+        <ReservationCalendar reservations={current.data.reservations} bays={current.data.bays} />
       )}
     </div>
   );

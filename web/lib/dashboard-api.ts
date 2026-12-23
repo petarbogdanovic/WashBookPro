@@ -1,5 +1,5 @@
 import { apiFetch } from "@/lib/api";
-import { ReservationCreatedBy } from "@/lib/terminal-api";
+import { ReservationCreatedBy, type PaymentMethod, type Wash } from "@/lib/terminal-api";
 
 export type BayItem = {
   id: string;
@@ -112,4 +112,96 @@ export async function toggleService(id: string, isActive: boolean): Promise<Serv
 
 export async function deactivateService(id: string): Promise<void> {
   return apiFetch<void>(`/services/${id}`, { method: "DELETE" });
+}
+
+// ── Daily report, cash count and audit (owner only) ────────────
+// All money is RSD; `date` is a Belgrade calendar day.
+
+type Named = { id: string; name: string };
+
+export type CashCountInput = {
+  openingCashRsd: number;
+  countedCashRsd: number;
+  posCardRsd: number | null;
+  note: string | null;
+};
+
+export type CashCount = CashCountInput & {
+  savedAt: string;
+  expectedCashRsd: number;
+  // Counted minus expected: negative means money is missing.
+  cashDifferenceRsd: number;
+  cardDifferenceRsd: number | null;
+};
+
+export type AttentionItem = {
+  kind: string;
+  at: string;
+  washId: string | null;
+  reservationId: string | null;
+  plateNumber: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  worker: Named | null;
+  text: string;
+};
+
+export type DailyReport = {
+  date: string;
+  totals: {
+    count: number;
+    listRsd: number;
+    revenueRsd: number;
+    discountRsd: number;
+    cashRsd: number;
+    cardRsd: number;
+    inProgressCount: number;
+    voidedCount: number;
+  };
+  byWorker: { worker: Named; count: number; revenueRsd: number; cashRsd: number; cardRsd: number }[];
+  byService: { service: Named; count: number; listRsd: number }[];
+  cash: CashCount | null;
+  suggestedOpeningCashRsd: number;
+  attention: AttentionItem[];
+};
+
+export type AuditValue = string | number | boolean | object | null;
+
+export type AuditItem = {
+  id: string;
+  at: string;
+  action: string;
+  important: boolean;
+  actor: { kind: string; name: string | null };
+  subject: { type: string; id: string; label: string | null };
+  changes: { field: string; old: AuditValue; new: AuditValue }[];
+  reason: string | null;
+};
+
+export type AuditPage = { items: AuditItem[]; next: string | null };
+
+export async function getDailyReport(date: string): Promise<DailyReport> {
+  return apiFetch<DailyReport>(`/reports/daily?date=${date}`);
+}
+
+export async function saveCashCount(date: string, data: CashCountInput): Promise<CashCount> {
+  return apiFetch<CashCount>(`/reports/daily/${date}/cash`, { method: "PUT", body: data });
+}
+
+export async function voidWash(id: string, reason: string): Promise<Wash> {
+  return apiFetch<Wash>(`/washes/${id}/void`, { method: "POST", body: { reason } });
+}
+
+// The terminal has its own correctWash, which needs a worker's PIN token.
+export async function correctWashAsOwner(
+  id: string,
+  data: { paymentMethod: PaymentMethod; priceRsd: number; reason: string },
+): Promise<Wash> {
+  return apiFetch<Wash>(`/washes/${id}`, { method: "PATCH", body: data });
+}
+
+export async function getAudit(date: string, important: boolean, before?: string): Promise<AuditPage> {
+  const query = new URLSearchParams({ date, important: String(important) });
+  if (before) query.set("before", before);
+  return apiFetch<AuditPage>(`/audit?${query}`);
 }
