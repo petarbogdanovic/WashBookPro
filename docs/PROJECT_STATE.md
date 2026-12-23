@@ -310,7 +310,7 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
 | 8 | Terminal, prikaz dana: teme, strelice, kalendar, „Danas“, najmanje 56 px. | `frontend-dev` | `playwright test terminal-day` na 1280×800 i 800×1280, pa `design-reviewer` | ✅ |
 | 9 | Terminal, početak pranja: pločice, krugovi radnika, PIN, odjava posle 2 min. | `frontend-dev` | `playwright test wash-start`: dva radnika zaredom, svako pranje na pravo ime | ✅ |
 | 10 | Terminal, kraj: naplata, ispravka cene, „nije došao“, rad bez interneta (storno nije na terminalu, vidi odluke). | `frontend-dev` | `playwright test wash-finish`, sa prekidom mreže i bez duplikata | ✅ |
-| 11 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | u toku: čeka Petrovu odluku o B1–B3, zatim PR i CI |
+| 11 | Završna provera: `security-reviewer` i `design-reviewer`, ispravke, PR. | orchestrator | svi testovi, Playwright i CI zeleni; nijedan kritičan ni važan nalaz | u toku: odluke o B1–B3 su donete (2026-12-23), otvoren PR, čeka se CI |
 
 **Petrove odluke tokom sprinta (2026-12-22):**
 
@@ -318,6 +318,9 @@ Unapred odobreno: migracije koje samo dodaju tabele i kolone; izmena dva očekiv
 - Pranje stornira samo vlasnik. Radnik može da otkaže rezervaciju dok pranje nije počelo.
 - Cenu i način plaćanja radnik ispravlja samo za pranje završeno istog dana; starije samo vlasnik.
 - Ekran na kome vlasnik stornira pranje ide u A3, uz pregled dana.
+- 2026-12-23: nalazi B1 i B2 se rešavaju u A3, a B3 u A4 uz izmenu ADR-032.
+- 2026-12-23: kad pranje kreće iz rezervacije, radnik uslugu samo vidi i ne bira je. Način
+  dodavanja usluge posle rezervacije treba tek dogovoriti. Radi se na početku A3.
 
 **Status po gate-ovima:**
 
@@ -498,12 +501,12 @@ Referentni obrazac: booking flow (`web/app/book/[slug]/CategoryStep.tsx:61-63`, 
   atomska, a odjava i prijava ga brišu i kad stigne prethodni token. Uraditi u A4, pre pilota: prekid
   osvežavanja posle 15 s može da izazove isti problem. Traži dve nove kolone.
 - **B1 [važno], keš upisan kao „Kartica“** (A2 Gate 11): poređenje sa kasom to ne vidi. Predlog za A3:
-  vlasnik uz stanje kase unosi i dnevni zbir sa POS terminala. Čeka Petrovu odluku.
+  vlasnik uz stanje kase unosi i dnevni zbir sa POS terminala. Odobreno 2026-12-23.
 - **B2 [važno], jeftinija usluga od rezervisane** (A2 Gate 11): razlog se ne traži, jer se cena
   poredi sa izabranom uslugom. Predlog za A3: pregled dana ističe pranja čija se usluga ili tablica
-  razlikuje od rezervacije. Čeka Petrovu odluku.
+  razlikuje od rezervacije. Odobreno 2026-12-23.
 - **B3 [važno], pogađanje PIN-a danima** (A2 Gate 11): zaključavanje je uvek 5 minuta. Predlog za A4:
-  5 min, 15 min, 1 h; traži novu kolonu i izmenu ADR-032. Čeka Petrovu odluku.
+  5 min, 15 min, 1 h; traži novu kolonu i izmenu ADR-032. Odobreno 2026-12-23.
 - **B4, lista čekanja** (A2 Gate 11): `web/app/api/waitlist/route.ts` email samo ispisuje u log i
   nigde ga ne čuva. Pre produkcije: čuvati adrese ili ukloniti formu.
 - **B5, dan rezervacije se ne proverava u API-ju** (A2 Gate 11): direktnim pozivom radnik može da

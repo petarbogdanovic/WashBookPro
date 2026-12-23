@@ -146,6 +146,8 @@ Stavke iz starog plana sanacije koje mogu napraviti štetu u stvarnoj upotrebi. 
 
 - [ ] Dnevni presek: broj pranja, prihod (keš / kartica), po radniku, po usluzi
 - [ ] Unos stanja kase na kraju dana i prikaz **razlike između sistema i kase**
+- [ ] Uz stanje kase i dnevni zbir sa POS terminala, sa posebnom razlikom za kartice (dodato 23. dec)
+- [ ] Pregled dana ističe pranja čija se usluga ili tablica razlikuje od rezervacije (dodato 23. dec)
 - [ ] Pregled audit loga, sa istaknutim storniranjima i izmenama cena
 - [ ] Javna stranica: naziv, logo i boja (isto i na terminalu), adresa, radno vreme, link na mapu
 - [ ] QR kod za zakazivanje (za štampu na pultu i Instagram)
@@ -158,6 +160,7 @@ Stavke iz starog plana sanacije koje mogu napraviti štetu u stvarnoj upotrebi. 
 - [ ] Automatski dnevni backup baze, uz **jednom probano vraćanje** iz backupa
 - [ ] Verifikovan domen u Resend-u (SPF/DKIM), da mejlovi ne idu u spam
 - [ ] Uptime monitor (npr. UptimeRobot)
+- [ ] Zaključavanje PIN-a koje raste: 5 min, 15 min, 1 h (dodato 23. dec, ADR-032)
 - [ ] Automatski testovi kritičnih tokova (vidi plan testiranja, poglavlje 3)
 - [ ] Uputstvo za radnike na jednoj strani (štampano, stoji na pultu)
 - [ ] Pisani dogovor o pilotu sa drugom: trajanje, šta se meri, ko vidi podatke, besplatni period
