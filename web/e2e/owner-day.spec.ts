@@ -269,6 +269,7 @@ test.describe("day report", () => {
       const check = section(page, "Obratite pažnju");
       const rows = check.getByRole("listitem");
       const hint = "Pozovite kupca i proverite da li je auto opran.";
+      if (size.width === 390) await button(check, "Obratite pažnju (3)").click();
       await expect(rows).toHaveCount(3);
       await expect(rows.nth(0)).toContainText("Rezervacija bez pranja");
       await expect(rows.nth(0)).toContainText("Petar Perić");
@@ -306,6 +307,7 @@ test.describe("day report", () => {
 
     const check = section(page, "Obratite pažnju");
     const row = check.getByRole("listitem");
+    await button(check, "Obratite pažnju (1)").click();
     await expect(row).toContainText("Otkazano pre dana termina");
     await expect(row).toContainText(text);
     // Another day than the shown one: never a time on its own.
@@ -938,6 +940,144 @@ test.describe("audit changes as the server sends them", () => {
   });
 });
 
+test.describe("a long attention list", () => {
+  const items = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      kind: "no_show",
+      at: at("10:00"),
+      washId: null,
+      reservationId: `r${i}`,
+      plateNumber: null,
+      customerName: `Kupac ${i + 1}`,
+      customerPhone: "+381 60 123 4567",
+      worker: null,
+      text: "Termin u 11:00.",
+    }));
+  const check = (page: Page) => section(page, "Obratite pažnju");
+  const toggle = (page: Page, count = 15) => button(page, `Obratite pažnju (${count})`);
+  const box = async (locator: Locator) => (await locator.boundingBox())!;
+  const sameHeight = async (page: Page) => {
+    await expect
+      .poll(async () => Math.abs((await box(check(page))).height - (await box(kasa(page))).height))
+      .toBeLessThanOrEqual(1);
+  };
+  const shots = async (page: Page, name: string, fullPage = false) => {
+    for (const theme of ["light", "dark"] as const) {
+      await page.evaluate((value) => document.documentElement.setAttribute("data-dashboard-theme", value), theme);
+      await page.screenshot({
+        path: `${SCREENS}/owner-attention-${name}${theme === "dark" ? "-dark" : ""}.png`,
+        animations: "disabled",
+        fullPage,
+      });
+    }
+  };
+
+  test("is as tall as the cash box and scrolls inside at 1280", async ({ page }) => {
+    const api = await mock(page);
+    api.attention = items(15);
+    await page.setViewportSize(SIZES[1]);
+    await open(page);
+
+    const list = check(page).getByRole("list");
+    await expect(check(page).getByRole("heading")).toHaveText("Obratite pažnju (15)", { useInnerText: true });
+    await expect(toggle(page)).toBeHidden();
+    await sameHeight(page);
+    expect(await list.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
+    const below = await box(section(page, "Po radnicima"));
+    const cash = await box(kasa(page));
+    expect(Math.abs(below.y - (cash.y + cash.height) - 16)).toBeLessThanOrEqual(1);
+    await shots(page, "long-1280x800", true);
+
+    await check(page).scrollIntoViewIfNeeded();
+    const heading = await box(check(page).getByRole("heading"));
+    await list.focus();
+    await page.keyboard.press("End");
+    await expect(list.getByRole("listitem").last()).toBeInViewport();
+    await expect.poll(() => list.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+    // The wheel at the end of the list does not move the page on.
+    await list.hover();
+    await page.mouse.wheel(0, 2000);
+    await page.waitForTimeout(300);
+    expect(await box(check(page).getByRole("heading"))).toEqual(heading);
+
+    // An error makes the cash box taller; the list follows.
+    const before = (await box(kasa(page))).height;
+    await save(page).click();
+    await expect(kasa(page).getByRole("alert")).toBeVisible();
+    expect((await box(kasa(page))).height).toBeGreaterThan(before);
+    await sameHeight(page);
+
+    api.attention = items(1);
+    await page.reload();
+    await expect(check(page).getByRole("listitem")).toHaveCount(1);
+    await sameHeight(page);
+    // Nothing to scroll in the box, so the wheel over it moves the page.
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await list.hover();
+    const y = await page.evaluate(() => window.scrollY);
+    await page.mouse.wheel(0, 300);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(y);
+  });
+
+  test("is collapsed behind a button at 390", async ({ page }) => {
+    const api = await mock(page);
+    api.attention = items(15);
+    await page.setViewportSize(SIZES[0]);
+    await open(page);
+
+    const rows = check(page).getByRole("listitem");
+    const first = check(page).getByText("Kupac 1", { exact: true });
+    const noOverflow = async () =>
+      expect(
+        await page.evaluate(() =>
+          [document.documentElement, document.querySelector("main")!].map((el) => el.scrollWidth - el.clientWidth),
+        ),
+      ).toEqual([0, 0]);
+
+    await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
+    expect((await box(toggle(page))).height).toBeGreaterThanOrEqual(44);
+    await expect(first).toBeHidden();
+    await expect(rows).toHaveCount(0);
+    await noOverflow();
+    await check(page).scrollIntoViewIfNeeded();
+    await shots(page, "collapsed-390x844");
+
+    await toggle(page).click();
+    await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
+    await expect(rows).toHaveCount(15);
+    const list = check(page).getByRole("list");
+    expect(await list.getAttribute("id")).toBe(await toggle(page).getAttribute("aria-controls"));
+    expect(await list.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+    await noOverflow();
+    await shots(page, "open-390x844", true);
+    // A reload of the same day leaves it open.
+    api.washes.push(wash("z", "KG900ZZ", { priceRsd: 1000 }));
+    await comeBack(page);
+    await expect(total(page)).toContainText("20.500 RSD");
+    await expect(first).toBeVisible();
+    await toggle(page).click();
+    await expect(first).toBeHidden();
+
+    const link = page.getByRole("link", { name: "Za proveru: 15" });
+    for (let turn = 0; turn < 2; turn++) {
+      await link.click();
+      await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
+      await expect(toggle(page)).toBeInViewport();
+      await expect(first).toBeInViewport();
+      await toggle(page).click();
+      await expect(first).toBeHidden();
+      await link.scrollIntoViewIfNeeded();
+    }
+
+    await toggle(page).click();
+    await button(page, "Prethodni dan").click();
+    await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
+    await button(page, "Danas").click();
+    await expect(button(page, "Danas")).toHaveCount(0);
+    await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
+  });
+});
+
 // The real API, read only: any write fails the test. Needs the running backend and
 // a fresh owner login.
 test.describe("real data", () => {
@@ -1008,6 +1148,9 @@ test.describe("real data", () => {
           await expect(outcome(page)).toContainText("Kasa još nije prebrojana");
         }
         const rows = (name: string) => section(page, name).getByRole("listitem");
+        if (size.width === 390 && report.attention.length > 0) {
+          await button(page, `Obratite pažnju (${report.attention.length})`).click();
+        }
         await expect(rows("Obratite pažnju")).toHaveCount(report.attention.length);
         await expect(rows("Po radnicima")).toHaveCount(report.byWorker.length);
         for (const [i, w] of report.byWorker.entries()) {
