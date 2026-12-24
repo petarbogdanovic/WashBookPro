@@ -34,6 +34,9 @@ export function DayView() {
   const [attempt, setAttempt] = useState(0);
   const [dialog, setDialog] = useState<{ action: WashAction; wash: Wash } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // The day whose attention list is expanded (one column only). Kept by date, so
+  // another day starts collapsed and a reload of the same day changes nothing.
+  const [attentionDate, setAttentionDate] = useState<string | null>(null);
 
   useEffect(() => {
     if (!date) return;
@@ -65,6 +68,7 @@ export function DayView() {
     if (next === date) return retry();
     setFailedDate(null);
     setDirtyDate(null);
+    setAttentionDate(null);
     setPicked(next === today ? null : next);
   }
 
@@ -115,16 +119,21 @@ export function DayView() {
               </button>
             </div>
           )}
-          <Summary report={shown.report} />
+          <Summary report={shown.report} onShowAttention={() => setAttentionDate(shown.date)} />
           <Outcome report={shown.report} />
-          <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+          <div className="grid gap-4 lg:grid-cols-2">
             <CashSection
               key={shown.date}
               report={shown.report}
               onDirty={setDirtyDate}
               onSaved={(cash) => cashSaved(shown.date, cash)}
             />
-            <AttentionList items={shown.report.attention} date={shown.date} />
+            <AttentionList
+              items={shown.report.attention}
+              date={shown.date}
+              open={attentionDate === shown.date}
+              onToggle={() => setAttentionDate(attentionDate === shown.date ? null : shown.date)}
+            />
           </div>
           <Breakdown report={shown.report} />
           <WashList

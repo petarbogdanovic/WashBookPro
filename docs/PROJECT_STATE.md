@@ -1,9 +1,9 @@
 # PROJECT_STATE.md — WashBookPro
 
-**Poslednje ažuriranje:** 2026-12-23
+**Poslednje ažuriranje:** 2026-12-24
 **Aktivan developer:** Solo (Petar Bogdanović)
-**Trenutna faza:** Faza A. A2, A3 i A4 su spojeni (PR #3–#7). Ispravke posle završnog
-bezbednosnog pregleda su na grani `sprint/A4-otkazivanja`. Testovi 2026-12-23: backend 841/841. U kodu
+**Trenutna faza:** Faza A. A2, A3 i A4 su spojeni (PR #3–#8). Nov raspored
+pregleda dana je na grani `sprint/A4-pregled-dana`. Testovi 2026-12-23: backend 841/841. U kodu
 posle nje nema više zadataka do Kapije A → B; ostaju server, DNS, Resend, backup van servera, dogovor i razgovori.
 Sprintovi A2, A3 i A4 su odobreni da idu jedan za drugim (Petar, 2026-12-22).
 Cilj je Kapija A → B do 10. januara 2027.
@@ -585,7 +585,8 @@ Petar potvrdio 2026-12-23.
 | 8 | Online rezervacija najviše 60 dana unapred. | backend-dev, frontend-dev | `--filter-class "*ReservationHorizon*"`, `playwright test booking`, pravi HTTP | gotovo: dan 60 prolazi, dan 61 dobija 400; stari testovi koji zakazuju 2030. rade sa lažnim satom (odobrio Petar) |
 | 9 | Lista čekanja uklonjena, `/` vodi na prijavu. | frontend-dev | `playwright test session` | gotovo |
 | 10 | Zakazivanje sa telefona, za QR kod (Petar odobrio 2026-12-23): polja bez uvećavanja i sa automatskim popunjavanjem, strana sama dolazi do sledećeg koraka, veći kalendar i dugmad, manje zaglavlje posle prvog koraka, naziv perionice na potvrdi. (Svako vreme jednom i sa više boksova server je već radio; sada je pokriveno i testom.) | frontend-dev | `playwright test booking` na 360×640 i 390×844, sa jednim i tri boksa; `design-reviewer`; na kraju pravi telefon | gotovo, PR #7, `booking` 52/52, oba pregleda `ODOBRENO`; pravi telefon (iPhone) se proverava kad aplikacija bude na serveru |
-| 11 | Posle završnog bezbednosnog pregleda (Petar odobrio 2026-12-23): pregled dana prikazuje svako otkazivanje koje nije uradio vlasnik, i od ranijih dana; prva Google prijava gasi staru lozinku kupca; isključena perionica ne prima rezervacije; kopije baze u `.gitignore`. | backend-dev | `--filter-class "*DailyReport*"`, ceo skup, pravi HTTP | gotovo na grani `sprint/A4-otkazivanja`: backend 841/841, Playwright `owner-day` i `booking` 86/86, pravi HTTP 15/15; reviewer `ODOBRENO`, bezbednosni pregled bez kritičnih i važnih nalaza |
+| 11 | Posle završnog bezbednosnog pregleda (Petar odobrio 2026-12-23): pregled dana prikazuje svako otkazivanje koje nije uradio vlasnik, i od ranijih dana; prva Google prijava gasi staru lozinku kupca; isključena perionica ne prima rezervacije; kopije baze u `.gitignore`. | backend-dev | `--filter-class "*DailyReport*"`, ceo skup, pravi HTTP | gotovo, PR #8 spojen: backend 841/841, Playwright `owner-day` i `booking` 86/86, pravi HTTP 15/15; reviewer `ODOBRENO`, bezbednosni pregled bez kritičnih i važnih nalaza |
+| 12 | Raspored pregleda dana (Petar odobrio 2026-12-23): „Obratite pažnju“ je visoka kao „Kasa“ i skroluje se samo unutar okvira, pa ispod „Kase“ nema praznine. Na telefonu je lista iza dugmeta sa brojem stavki. | frontend-dev | `playwright test owner-day dashboard-theme`; `design-reviewer` | gotovo na grani `sprint/A4-pregled-dana`: `owner-day` 36/36, `dashboard-theme` 16/16; reviewer našao da točkić ne pomera stranu iznad kratke liste, ispravljeno i pokriveno testom; u tri stara testa dodat dodir na dugme na 390 px (odobrio Petar), sve provere iste |
 
 Van gate-ova, radi Petar: server, DNS, Resend domen, uptime monitor, provera na tabletu.
 

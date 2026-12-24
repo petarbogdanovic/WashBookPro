@@ -2,7 +2,7 @@ import type { DailyReport } from "@/lib/dashboard-api";
 import { formatRsd } from "@/app/terminal/[slug]/money";
 import { card, eyebrow } from "./Section";
 
-export function Summary({ report }: { report: DailyReport }) {
+export function Summary({ report, onShowAttention }: { report: DailyReport; onShowAttention: () => void }) {
   const { totals, attention } = report;
 
   const figure = (label: string, value: string, large = false) => (
@@ -24,7 +24,7 @@ export function Summary({ report }: { report: DailyReport }) {
         U toku: {totals.inProgressCount} · Stornirano: {totals.voidedCount}
       </p>
       {attention.length > 0 && (
-        <a href="#paznja" className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--wb-accent-text)] underline">
+        <a href="#paznja" onClick={onShowAttention} className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--wb-accent-text)] underline">
           Za proveru: {attention.length}
         </a>
       )}
